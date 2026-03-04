@@ -43,18 +43,6 @@ services:
       - api
 
   # OpenClaw (isolated container)
-  openclaw:
-    image: ghcr.io/openclaw/openclaw:latest
-    container_name: openclaw
-    # Keep it isolated; don't mount your whole repo unless you really need to.
-    volumes:
-      - openclaw_data:/data
-    ports:
-      - "8787:8787"
-    environment:
-      - OPENCLAW_DATA_DIR=/data
-    restart: unless-stopped
 
 volumes:
   mysql_data:
-  openclaw_data:
