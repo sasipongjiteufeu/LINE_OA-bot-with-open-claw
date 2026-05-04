@@ -9,7 +9,7 @@ function PageHeader({ page, onAction }) {
       {page.action ? (
         <button
           type="button"
-          onClick={() => onAction(`Mock action: ${page.action}`)}
+          onClick={onAction}
           className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
         >
           + {page.action}

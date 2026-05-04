@@ -1,0 +1,315 @@
+import { BadRequestException } from '@nestjs/common';
+import { AppService } from './app.service';
+
+function createLineConfigRepository() {
+  return {
+    find: jest.fn().mockResolvedValue([]),
+    remove: jest.fn().mockResolvedValue([]),
+    save: jest.fn().mockImplementation(async (value) => ({
+      id: 1,
+      ...value,
+      createdAt: new Date('2026-04-14T00:00:00.000Z'),
+      updatedAt: new Date('2026-04-14T00:00:00.000Z'),
+    })),
+  };
+}
+
+describe('AppService', () => {
+  const originalEnv = { ...process.env };
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    global.fetch = originalFetch;
+    jest.restoreAllMocks();
+  });
+
+  it('reports stored LINE config state from the database', async () => {
+    process.env.LINE_CHANNEL_ACCESS_TOKEN = 'token-value';
+    const repository = createLineConfigRepository();
+    repository.find.mockResolvedValue([
+      {
+        id: 1,
+        channelId: '2000123456',
+        channelSecret: 'secret-value',
+        updatedAt: new Date('2026-04-14T00:00:00.000Z'),
+      },
+    ]);
+
+    const service = new AppService(repository as any);
+
+    await expect(service.getLineConfig()).resolves.toMatchObject({
+      channelId: '2000123456',
+      channelSecret: 'secret-value',
+      hasChannelSecret: true,
+      hasAccessToken: true,
+      updatedAt: '2026-04-14T00:00:00.000Z',
+    });
+  });
+
+  it('ignores placeholder LINE access token values from env config', async () => {
+    process.env.LINE_CHANNEL_ACCESS_TOKEN = 'xxxxx';
+    const service = new AppService(createLineConfigRepository() as any);
+
+    await expect(service.getLineConfig()).resolves.toMatchObject({
+      hasAccessToken: false,
+    });
+  });
+
+  it('replaces previous database config rows when saving a new one', async () => {
+    const repository = createLineConfigRepository();
+    repository.find
+      .mockResolvedValueOnce([
+        {
+          id: 1,
+          channelId: 'old-channel',
+          channelSecret: 'old-secret',
+          updatedAt: new Date('2026-04-13T00:00:00.000Z'),
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 1,
+          channelId: 'old-channel',
+          channelSecret: 'old-secret',
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 2,
+          channelId: 'new-channel',
+          channelSecret: 'new-secret',
+          updatedAt: new Date('2026-04-14T00:00:00.000Z'),
+        },
+      ]);
+
+    const service = new AppService(repository as any);
+    const result = await service.updateLineConfig({
+      channelId: 'new-channel',
+      channelSecret: 'new-secret',
+    });
+
+    expect(repository.find).toHaveBeenCalled();
+    expect(repository.remove).toHaveBeenCalledWith([
+      expect.objectContaining({
+        channelId: 'old-channel',
+      }),
+    ]);
+    expect(repository.save).toHaveBeenCalledWith({
+      channelId: 'new-channel',
+      channelSecret: 'new-secret',
+    });
+    expect(result).toMatchObject({
+      channelId: 'new-channel',
+      channelSecret: 'new-secret',
+      hasChannelSecret: true,
+    });
+  });
+
+  it('sends a test message with the env access token', async () => {
+    process.env.LINE_CHANNEL_ACCESS_TOKEN = 'env-access-token';
+    const fetchMock = jest.fn().mockResolvedValue(new Response('', { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    const service = new AppService(createLineConfigRepository() as any);
+    const result = await service.sendLineTestMessage({
+      to: 'U1234567890',
+      message: 'hello from test',
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.line.me/v2/bot/message/push',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer env-access-token',
+          'Content-Type': 'application/json',
+        }),
+      }),
+    );
+    expect(result).toMatchObject({
+      to: 'U1234567890',
+      message: 'hello from test',
+      accessTokenSource: 'env',
+    });
+  });
+
+  it('issues an access token from stored database config when none is passed in', async () => {
+    const repository = createLineConfigRepository();
+    repository.find.mockResolvedValue([
+      {
+        id: 1,
+        channelId: '2000123456',
+        channelSecret: 'secret-value',
+        updatedAt: new Date('2026-04-14T00:00:00.000Z'),
+      },
+    ]);
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            access_token: 'issued-access-token',
+            token_type: 'Bearer',
+            expires_in: 3600,
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(new Response('', { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    const service = new AppService(repository as any);
+    const result = await service.sendLineTestMessage({
+      to: 'U1234567890',
+      message: 'hello from issued token',
+    });
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      'https://api.line.me/v2/oauth/accessToken',
+      expect.objectContaining({
+        method: 'POST',
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      'https://api.line.me/v2/bot/message/push',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer issued-access-token',
+        }),
+      }),
+    );
+    expect(result.accessTokenSource).toBe('issued');
+  });
+
+  it('prefers an issued token over env token when requested', async () => {
+    process.env.LINE_CHANNEL_ACCESS_TOKEN = 'stale-env-token';
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            access_token: 'fresh-issued-token',
+            token_type: 'Bearer',
+            expires_in: 3600,
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(new Response('', { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    const service = new AppService(createLineConfigRepository() as any);
+    const result = await service.sendLineTestMessage({
+      channelId: '2000123456',
+      channelSecret: 'secret-value',
+      to: 'U1234567890',
+      message: 'hello from fresh token',
+      preferIssuedToken: true,
+    });
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      'https://api.line.me/v2/oauth/accessToken',
+      expect.anything(),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      'https://api.line.me/v2/bot/message/push',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer fresh-issued-token',
+        }),
+      }),
+    );
+    expect(result.accessTokenSource).toBe('issued');
+  });
+
+  it('rejects empty recipient ids', async () => {
+    const service = new AppService(createLineConfigRepository() as any);
+
+    await expect(
+      service.sendLineTestMessage({
+        message: 'hello',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('captures webhook recipient ids for later lookup', () => {
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const service = new AppService(createLineConfigRepository() as any);
+
+    const result = service.receiveLineWebhook({
+      events: [
+        {
+          type: 'message',
+          timestamp: Date.UTC(2026, 3, 13, 5, 20, 0),
+          source: {
+            type: 'user',
+            userId: 'U1234567890',
+          },
+        },
+        {
+          type: 'join',
+          timestamp: Date.UTC(2026, 3, 13, 5, 21, 0),
+          source: {
+            type: 'group',
+            groupId: 'C1234567890',
+            userId: 'Ugroupmember123',
+          },
+        },
+      ],
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      eventCount: 2,
+      capturedRecipientCount: 2,
+    });
+    expect(service.getRecentLineRecipients()).toEqual([
+      expect.objectContaining({
+        recipientId: 'C1234567890',
+        sourceType: 'group',
+        groupId: 'C1234567890',
+        userId: 'Ugroupmember123',
+        lastEventType: 'join',
+      }),
+      expect.objectContaining({
+        recipientId: 'U1234567890',
+        sourceType: 'user',
+        userId: 'U1234567890',
+        lastEventType: 'message',
+      }),
+    ]);
+  });
+
+  it('ignores webhook events without a usable recipient id', () => {
+    const service = new AppService(createLineConfigRepository() as any);
+
+    const result = service.receiveLineWebhook({
+      events: [
+        {
+          type: 'message',
+          source: {
+            type: 'user',
+          },
+        },
+      ],
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      eventCount: 1,
+      capturedRecipientCount: 0,
+    });
+    expect(service.getRecentLineRecipients()).toEqual([]);
+  });
+});

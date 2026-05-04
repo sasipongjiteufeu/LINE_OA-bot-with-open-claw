@@ -5,13 +5,14 @@ import BotHookPage from './components/BotHookPage'
 import DocumentsPage from './components/DocumentsPage'
 import FaqPage from './components/FaqPage'
 import HandoffPage from './components/HandoffPage'
+import HandoffIntakePage from './components/HandoffIntakePage'
 import PageHeader from './components/PageHeader'
 import SatisfactionPage from './components/SatisfactionPage'
 import SettingsPage from './components/SettingsPage'
 import SidebarNav from './components/SidebarNav'
 import ToastChip from './components/ToastChip'
 import UsersPage from './components/UsersPage'
-import { navItems, pageMeta, tickets } from './data/dashboardData'
+import { navItems, pageMeta } from './data/dashboardData'
 
 const pageComponents = {
   documents: DocumentsPage,
@@ -24,10 +25,31 @@ const pageComponents = {
   settings: SettingsPage,
 }
 
+function getStandaloneView() {
+  if (typeof window === 'undefined') {
+    return ''
+  }
+
+  const view = new URLSearchParams(window.location.search).get('view')?.trim().toLowerCase() || ''
+  const hash = window.location.hash.replace(/^#/, '').trim().toLowerCase()
+
+  if (
+    view === 'handoff-intake' ||
+    view === 'handoff-liff' ||
+    hash === 'handoff-intake' ||
+    hash === 'handoff-liff'
+  ) {
+    return 'handoff-intake'
+  }
+
+  return ''
+}
+
 function App() {
   const [activePage, setActivePage] = useState('documents')
   const [toastMessage, setToastMessage] = useState('')
-  const [selectedTicket, setSelectedTicket] = useState(tickets[0])
+  const [headerAction, setHeaderAction] = useState(null)
+  const [standaloneView, setStandaloneView] = useState(() => getStandaloneView())
 
   useEffect(() => {
     if (!toastMessage) {
@@ -38,26 +60,63 @@ function App() {
     return () => window.clearTimeout(timer)
   }, [toastMessage])
 
+  useEffect(() => {
+    setHeaderAction(null)
+  }, [activePage])
+
+  useEffect(() => {
+    function syncStandaloneView() {
+      setStandaloneView(getStandaloneView())
+    }
+
+    window.addEventListener('hashchange', syncStandaloneView)
+    window.addEventListener('popstate', syncStandaloneView)
+
+    return () => {
+      window.removeEventListener('hashchange', syncStandaloneView)
+      window.removeEventListener('popstate', syncStandaloneView)
+    }
+  }, [])
+
+  if (standaloneView === 'handoff-intake') {
+    return (
+      <>
+        <HandoffIntakePage onToast={setToastMessage} />
+        <ToastChip message={toastMessage} />
+      </>
+    )
+  }
+
   const page = pageMeta[activePage]
   const ActivePage = pageComponents[activePage]
 
+  function handleHeaderAction() {
+    if (typeof headerAction === 'function') {
+      headerAction()
+      return
+    }
+
+    if (page?.action) {
+      setToastMessage(`Mock action: ${page.action}`)
+    }
+  }
+
   const activePageProps = useMemo(() => {
-    if (activePage === 'handoff') {
+    if (activePage === 'documents') {
       return {
+        onRegisterHeaderAction: setHeaderAction,
         onToast: setToastMessage,
-        selectedTicket,
-        onSelectTicket: setSelectedTicket,
       }
     }
 
-    if (activePage === 'documents' || activePage === 'faq' || activePage === 'bothook') {
+    if (activePage === 'faq' || activePage === 'handoff' || activePage === 'bothook') {
       return {
         onToast: setToastMessage,
       }
     }
 
     return {}
-  }, [activePage, selectedTicket])
+  }, [activePage])
 
   return (
     <div className="dashboard-shell">
@@ -71,7 +130,7 @@ function App() {
       </aside>
 
       <main className="dashboard-main">
-        <PageHeader page={page} onAction={setToastMessage} />
+        <PageHeader page={page} onAction={handleHeaderAction} />
         <div className="space-y-6">
           <ActivePage {...activePageProps} />
         </div>
