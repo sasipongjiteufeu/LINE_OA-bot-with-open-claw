@@ -5,6 +5,9 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:300
   /\/$/,
   '',
 )
+const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
+  ? { 'ngrok-skip-browser-warning': '1' }
+  : {}
 
 function getHandoffTone(status) {
   if (status === 'resolved') {
@@ -47,7 +50,12 @@ async function handoffRequest(path, { method = 'GET', body } = {}) {
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: body
+        ? {
+            'Content-Type': 'application/json',
+            ...API_REQUEST_HEADERS,
+          }
+        : API_REQUEST_HEADERS,
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {

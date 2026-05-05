@@ -4,6 +4,9 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:300
   /\/$/,
   '',
 )
+const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
+  ? { 'ngrok-skip-browser-warning': '1' }
+  : {}
 const ACCEPTED_DOCUMENT_TYPES = '.pdf,.doc,.docx'
 
 async function documentRequest(path, { method = 'GET', body } = {}) {
@@ -12,6 +15,7 @@ async function documentRequest(path, { method = 'GET', body } = {}) {
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method,
+      headers: API_REQUEST_HEADERS,
       body,
     })
   } catch {
