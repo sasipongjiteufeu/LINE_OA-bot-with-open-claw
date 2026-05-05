@@ -17,16 +17,17 @@ If you are developing a production application, we recommend using TypeScript wi
 
 ## Environment
 
-The web app reads Vite environment variables from `apps/web/.env.local` during local development.
+The web app is configured to read Vite environment variables from the repository root `.env`.
 
-Current variables:
+Current frontend variables:
 
 ```bash
-VITE_API_BASE_URL=http://localhost:3000
-VITE_LIFF_ID=
+VITE_API_BASE_URL=https://your-public-api.example.com
+VITE_LIFF_ID=your-liff-id
 ```
 
-For Vercel, add the same variables in the project settings:
+For Vercel, you can either keep the root `.env` in the deployed repo or define the same `VITE_*`
+variables in the Vercel project settings.
 
 - `VITE_API_BASE_URL`: your public API URL, for example `https://your-api.example.com`
 - `VITE_LIFF_ID`: your LINE LIFF ID for the handoff intake page
