@@ -1,5 +1,16 @@
-import { Body, Controller, Get, HttpCode, Post, Put } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+} from '@nestjs/common';
 import { AppService } from './app.service';
+import { HandoffService } from './handoff/handoff.service';
 
 class IssueLineAccessTokenBody {
   channelId?: string;
@@ -29,12 +40,25 @@ class ReceiveLineWebhookBody {
       groupId?: string;
       roomId?: string;
     };
+    message?: {
+      type?: string;
+      text?: string;
+    };
   }>;
+}
+
+class SendHandoffReplyBody extends IssueLineAccessTokenBody {
+  message?: string;
+  accessToken?: string;
+  preferIssuedToken?: boolean;
 }
 
 @Controller()
 export class AppController {
-  constructor(private readonly appService: AppService) {}
+  constructor(
+    private readonly appService: AppService,
+    private readonly handoffService: HandoffService,
+  ) {}
 
   @Get()
   getHello(): string {
@@ -55,6 +79,39 @@ export class AppController {
   @Post('line/webhook')
   receiveLineWebhook(@Body() body: ReceiveLineWebhookBody = {}) {
     return this.appService.receiveLineWebhook(body);
+  }
+
+  @Post('handoff/tickets/:id/reply')
+  async sendHandoffReply(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: SendHandoffReplyBody = {},
+  ) {
+    const ticket = await this.handoffService.getTicketById(id);
+    const message = body.message?.trim();
+
+    if (!message) {
+      throw new BadRequestException('Reply message is required.');
+    }
+
+    if (!ticket.lineUserId) {
+      throw new BadRequestException('This ticket does not include a LINE user ID.');
+    }
+
+    const lineResult = await this.appService.sendLineTestMessage({
+      channelId: body.channelId,
+      channelSecret: body.channelSecret,
+      accessToken: body.accessToken,
+      preferIssuedToken: body.preferIssuedToken,
+      to: ticket.lineUserId,
+      message,
+    });
+    const handoffMessage = await this.handoffService.addAdminReply(id, message);
+
+    return {
+      ticketId: id,
+      handoffMessage,
+      lineResult,
+    };
   }
 
   @Get('line/recipients')

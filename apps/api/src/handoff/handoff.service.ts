@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { HandoffMessage } from './entities/handoff-message.entity';
 import { HandoffTicket } from './entities/handoff-ticket.entity';
 
 export interface CreateHandoffTicketInput {
@@ -19,6 +20,41 @@ export interface UpdateHandoffTicketStatusInput {
   status?: string;
 }
 
+export interface ReceiveUserLineMessageInput {
+  displayName?: string;
+  lineUserId?: string;
+  message?: string;
+  pictureUrl?: string;
+  sourceType?: string;
+}
+
+export interface HandoffMessageResponse {
+  id: number;
+  ticketId: number;
+  senderType: string;
+  lineUserId: string | null;
+  message: string;
+  createdAt: string;
+}
+
+export interface HandoffTicketResponse {
+  id: number;
+  displayName: string;
+  lineUserId: string | null;
+  pictureUrl: string | null;
+  message: string;
+  sourceType: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface AppendHandoffMessageInput {
+  senderType: 'user' | 'admin' | 'system';
+  lineUserId?: string | null;
+  message?: string;
+}
+
 const ALLOWED_STATUSES = new Set(['new', 'in_progress', 'resolved']);
 
 @Injectable()
@@ -26,17 +62,44 @@ export class HandoffService {
   constructor(
     @InjectRepository(HandoffTicket)
     private readonly handoffTicketRepository: Repository<HandoffTicket>,
+    @InjectRepository(HandoffMessage)
+    private readonly handoffMessageRepository: Repository<HandoffMessage>,
   ) {}
 
-  async listTickets() {
+  async listTickets(): Promise<HandoffTicketResponse[]> {
     const tickets = await this.handoffTicketRepository.find({
       order: {
-        createdAt: 'DESC',
+        updatedAt: 'DESC',
         id: 'DESC',
       },
     });
 
     return tickets.map((ticket) => this.toTicketResponse(ticket));
+  }
+
+  async getTicketById(id: number): Promise<HandoffTicketResponse> {
+    return this.toTicketResponse(await this.getTicketEntityById(id));
+  }
+
+  async listTicketMessages(id: number): Promise<HandoffMessageResponse[]> {
+    await this.getTicketEntityById(id);
+
+    const messages = await this.handoffMessageRepository.find({
+      where: {
+        ticket: {
+          id,
+        },
+      },
+      relations: {
+        ticket: true,
+      },
+      order: {
+        createdAt: 'ASC',
+        id: 'ASC',
+      },
+    });
+
+    return messages.map((message) => this.toMessageResponse(message));
   }
 
   async createTicket(input: CreateHandoffTicketInput = {}) {
@@ -55,7 +118,13 @@ export class HandoffService {
       status: 'new',
     });
 
-    return this.toTicketResponse(ticket);
+    await this.appendMessageToTicket(ticket, {
+      senderType: 'user',
+      lineUserId: ticket.lineUserId,
+      message,
+    });
+
+    return this.getTicketById(ticket.id);
   }
 
   async updateTicketStatus(id: number, input: UpdateHandoffTicketStatusInput = {}) {
@@ -65,19 +134,112 @@ export class HandoffService {
       throw new BadRequestException('Status must be new, in_progress, or resolved.');
     }
 
-    const ticket = await this.handoffTicketRepository.findOneBy({ id });
-
-    if (!ticket) {
-      throw new NotFoundException(`Handoff ticket ${id} not found.`);
-    }
-
+    const ticket = await this.getTicketEntityById(id);
     ticket.status = status;
 
     const savedTicket = await this.handoffTicketRepository.save(ticket);
     return this.toTicketResponse(savedTicket);
   }
 
-  private toTicketResponse(ticket: HandoffTicket) {
+  async addAdminReply(id: number, rawMessage?: string) {
+    const ticket = await this.getTicketEntityById(id);
+    const message = rawMessage?.trim();
+
+    if (!message) {
+      throw new BadRequestException('Reply message is required.');
+    }
+
+    if (!ticket.lineUserId) {
+      throw new BadRequestException('This ticket does not include a LINE user ID.');
+    }
+
+    if (ticket.status === 'new') {
+      ticket.status = 'in_progress';
+      await this.handoffTicketRepository.save(ticket);
+    }
+
+    return this.appendMessageToTicket(ticket, {
+      senderType: 'admin',
+      lineUserId: ticket.lineUserId,
+      message,
+    });
+  }
+
+  async receiveUserLineMessage(input: ReceiveUserLineMessageInput = {}) {
+    const lineUserId = input.lineUserId?.trim();
+    const message = input.message?.trim();
+
+    if (!lineUserId || !message) {
+      return null;
+    }
+
+    const openTicket = await this.handoffTicketRepository
+      .createQueryBuilder('ticket')
+      .where('ticket.lineUserId = :lineUserId', { lineUserId })
+      .andWhere('ticket.status != :resolved', { resolved: 'resolved' })
+      .orderBy('ticket.updatedAt', 'DESC')
+      .addOrderBy('ticket.id', 'DESC')
+      .getOne();
+
+    if (!openTicket) {
+      return this.createTicket({
+        displayName: input.displayName?.trim() || lineUserId,
+        lineUserId,
+        pictureUrl: input.pictureUrl?.trim() || '',
+        message,
+        sourceType: input.sourceType?.trim() || 'line_webhook',
+      });
+    }
+
+    await this.appendMessageToTicket(openTicket, {
+      senderType: 'user',
+      lineUserId,
+      message,
+    });
+
+    return this.getTicketById(openTicket.id);
+  }
+
+  private async appendMessageToTicket(
+    ticket: HandoffTicket,
+    input: AppendHandoffMessageInput,
+  ): Promise<HandoffMessageResponse> {
+    const message = input.message?.trim();
+
+    if (!message) {
+      throw new BadRequestException('Message is required.');
+    }
+
+    const savedMessage = await this.handoffMessageRepository.save({
+      ticket,
+      senderType: input.senderType,
+      lineUserId: input.lineUserId?.trim() || null,
+      message,
+    });
+
+    // Touch the ticket so it moves to the top of the inbox when a new message arrives.
+    await this.handoffTicketRepository.save({
+      ...ticket,
+      updatedAt: new Date(),
+    });
+
+    return this.toMessageResponse({
+      ...savedMessage,
+      ticket,
+    });
+  }
+
+  private async getTicketEntityById(id: number) {
+    const ticket = await this.handoffTicketRepository.findOneBy({ id });
+
+    if (!ticket) {
+      throw new NotFoundException(`Handoff ticket ${id} not found.`);
+    }
+
+    return ticket;
+  }
+
+  private toTicketResponse(ticket: HandoffTicket): HandoffTicketResponse {
     return {
       id: ticket.id,
       displayName: ticket.displayName,
@@ -88,6 +250,17 @@ export class HandoffService {
       status: ticket.status,
       createdAt: ticket.createdAt.toISOString(),
       updatedAt: ticket.updatedAt.toISOString(),
+    };
+  }
+
+  private toMessageResponse(message: HandoffMessage): HandoffMessageResponse {
+    return {
+      id: message.id,
+      ticketId: message.ticket.id,
+      senderType: message.senderType,
+      lineUserId: message.lineUserId,
+      message: message.message,
+      createdAt: message.createdAt.toISOString(),
     };
   }
 }

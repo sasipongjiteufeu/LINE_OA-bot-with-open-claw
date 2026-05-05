@@ -88,10 +88,13 @@ function HandoffPage({ onToast = () => {} }) {
   const [selectedTicketId, setSelectedTicketId] = useState(null)
   const [statusFilter, setStatusFilter] = useState('all')
   const [replyDraft, setReplyDraft] = useState('')
+  const [ticketMessages, setTicketMessages] = useState([])
   const [message, setMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [isLoadingMessages, setIsLoadingMessages] = useState(false)
+  const [isSendingReply, setIsSendingReply] = useState(false)
   const [updatingStatus, setUpdatingStatus] = useState('')
 
   useEffect(() => {
@@ -168,12 +171,57 @@ function HandoffPage({ onToast = () => {} }) {
   useEffect(() => {
     if (!selectedTicket) {
       setReplyDraft('')
+      setTicketMessages([])
       return
     }
 
     setReplyDraft(
-      `Hello ${selectedTicket.displayName || 'there'},\n\nWe received your handoff request and a staff member is reviewing it now.`,
+      `Hello ${selectedTicket.displayName || 'there'},\n\nI am the admin. I received your message and will help you here.`,
     )
+  }, [selectedTicket?.id])
+
+  useEffect(() => {
+    if (!selectedTicket?.id) {
+      return undefined
+    }
+
+    let isMounted = true
+
+    async function loadMessages({ silent = false } = {}) {
+      if (!silent && isMounted) {
+        setIsLoadingMessages(true)
+      }
+
+      try {
+        const nextMessages = await handoffRequest(`/handoff/tickets/${selectedTicket.id}/messages`)
+
+        if (!isMounted) {
+          return
+        }
+
+        setTicketMessages(Array.isArray(nextMessages) ? nextMessages : [])
+      } catch (error) {
+        if (!isMounted || silent) {
+          return
+        }
+
+        setErrorMessage(error.message)
+      } finally {
+        if (isMounted && !silent) {
+          setIsLoadingMessages(false)
+        }
+      }
+    }
+
+    loadMessages()
+    const intervalId = window.setInterval(() => {
+      loadMessages({ silent: true })
+    }, 4000)
+
+    return () => {
+      isMounted = false
+      window.clearInterval(intervalId)
+    }
   }, [selectedTicket?.id])
 
   async function handleRefresh() {
@@ -190,6 +238,12 @@ function HandoffPage({ onToast = () => {} }) {
 
         return normalizedTickets[0]?.id ?? null
       })
+
+      if (selectedTicket?.id) {
+        const nextMessages = await handoffRequest(`/handoff/tickets/${selectedTicket.id}/messages`)
+        setTicketMessages(Array.isArray(nextMessages) ? nextMessages : [])
+      }
+
       setErrorMessage('')
     } catch (error) {
       setErrorMessage(error.message)
@@ -261,16 +315,63 @@ function HandoffPage({ onToast = () => {} }) {
     }
   }
 
+  async function handleSendReply() {
+    if (!selectedTicket) {
+      return
+    }
+
+    const nextReply = replyDraft.trim()
+
+    if (!nextReply) {
+      setErrorMessage('Reply message is required.')
+      return
+    }
+
+    if (!selectedTicket.lineUserId) {
+      setErrorMessage('This ticket does not include a LINE user ID.')
+      return
+    }
+
+    setIsSendingReply(true)
+    setMessage('')
+    setErrorMessage('')
+
+    try {
+      const result = await handoffRequest(`/handoff/tickets/${selectedTicket.id}/reply`, {
+        method: 'POST',
+        body: { message: nextReply },
+      })
+
+      const [nextTickets, nextMessages] = await Promise.all([
+        handoffRequest('/handoff/tickets'),
+        handoffRequest(`/handoff/tickets/${selectedTicket.id}/messages`),
+      ])
+
+      setTickets(Array.isArray(nextTickets) ? nextTickets : [])
+      setTicketMessages(Array.isArray(nextMessages) ? nextMessages : [])
+      setReplyDraft('')
+      setMessage(`Reply sent to ${selectedTicket.displayName}.`)
+      onToast('Reply sent to LINE')
+
+      if (result?.handoffMessage?.ticketId) {
+        setSelectedTicketId(result.handoffMessage.ticketId)
+      }
+    } catch (error) {
+      setErrorMessage(error.message)
+    } finally {
+      setIsSendingReply(false)
+    }
+  }
+
   return (
-    <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(20rem,0.95fr)]">
+    <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(22rem,1fr)]">
       <div className="page-panel p-5">
         <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 md:flex-row md:items-start md:justify-between">
           <div>
             <div className="text-lg font-bold text-slate-900">Live Handoff Inbox</div>
             <div className="mt-1 max-w-2xl text-sm text-slate-600">
-              Tickets created from the LIFF intake screen land here immediately. Use the URL below
-              as the LIFF endpoint so end users can submit what happened from a full-width mobile
-              screen.
+              Tickets created from the LIFF intake screen land here immediately. New user messages
+              sent to the LINE OA webhook will be attached to the latest open ticket for that user.
             </div>
           </div>
 
@@ -339,7 +440,7 @@ function HandoffPage({ onToast = () => {} }) {
                   <th className="px-4 py-3 text-left">User</th>
                   <th className="px-4 py-3 text-left">What Happened</th>
                   <th className="px-4 py-3 text-left">Submitted</th>
-                  <th className="px-4 py-3 text-left">Source</th>
+                  <th className="px-4 py-3 text-left">Updated</th>
                   <th className="px-4 py-3 text-left">Status</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
@@ -360,7 +461,7 @@ function HandoffPage({ onToast = () => {} }) {
                         <div className="max-w-xl whitespace-pre-wrap">{ticket.message}</div>
                       </td>
                       <td className="px-4 py-3 text-slate-700">{formatDateTime(ticket.createdAt)}</td>
-                      <td className="px-4 py-3 text-slate-700">{ticket.sourceType || 'liff'}</td>
+                      <td className="px-4 py-3 text-slate-700">{formatDateTime(ticket.updatedAt)}</td>
                       <td className="px-4 py-3">
                         <StatusBadge tone={getHandoffTone(ticket.status)}>
                           {formatStatus(ticket.status)}
@@ -396,8 +497,8 @@ function HandoffPage({ onToast = () => {} }) {
       <div className="page-panel p-5">
         <div className="text-lg font-bold text-slate-900">Ticket Detail</div>
         <div className="mt-1 text-sm text-slate-600">
-          Review the submission, copy the LINE user ID if needed, then move the ticket through the
-          handoff statuses.
+          Send live replies from the admin panel and they will be pushed to the user through your
+          LINE OA.
         </div>
 
         {selectedTicket ? (
@@ -446,28 +547,83 @@ function HandoffPage({ onToast = () => {} }) {
 
               <div>
                 <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                  What Happened
+                  Conversation
                 </label>
-                <div className="mt-2 whitespace-pre-wrap rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-                  {selectedTicket.message}
+                <div className="mt-2 max-h-[24rem] overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                  {isLoadingMessages ? (
+                    <div className="text-sm text-slate-500">Loading conversation...</div>
+                  ) : ticketMessages.length ? (
+                    <div className="space-y-3">
+                      {ticketMessages.map((ticketMessage) => {
+                        const isAdmin = ticketMessage.senderType === 'admin'
+
+                        return (
+                          <div
+                            key={ticketMessage.id}
+                            className={`flex ${isAdmin ? 'justify-end' : 'justify-start'}`}
+                          >
+                            <div
+                              className={[
+                                'max-w-[85%] rounded-2xl px-4 py-3 text-sm shadow-sm',
+                                isAdmin
+                                  ? 'bg-slate-900 text-white'
+                                  : 'border border-slate-200 bg-white text-slate-800',
+                              ].join(' ')}
+                            >
+                              <div
+                                className={[
+                                  'text-[11px] font-semibold uppercase tracking-[0.16em]',
+                                  isAdmin ? 'text-slate-300' : 'text-slate-400',
+                                ].join(' ')}
+                              >
+                                {isAdmin ? 'Admin' : 'User'}
+                              </div>
+                              <div className="mt-2 whitespace-pre-wrap">{ticketMessage.message}</div>
+                              <div
+                                className={[
+                                  'mt-2 text-[11px]',
+                                  isAdmin ? 'text-slate-300' : 'text-slate-400',
+                                ].join(' ')}
+                              >
+                                {formatDateTime(ticketMessage.createdAt)}
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <div className="text-sm text-slate-500">
+                      No conversation messages yet. The first LIFF message will appear here after
+                      refresh.
+                    </div>
+                  )}
                 </div>
               </div>
 
               <div>
                 <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                  Reply Draft
+                  Reply Message
                 </label>
                 <textarea
-                  rows="6"
+                  rows="5"
                   value={replyDraft}
                   onChange={(event) => setReplyDraft(event.target.value)}
                   className="mt-2 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
-                  placeholder="Write a staff reply draft here."
+                  placeholder="Type a reply that will be sent to the user in LINE OA."
                 />
               </div>
             </div>
 
             <div className="mt-5 grid grid-cols-1 gap-2">
+              <button
+                type="button"
+                onClick={handleSendReply}
+                disabled={isSendingReply || !selectedTicket.lineUserId}
+                className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+              >
+                {isSendingReply ? 'Sending...' : 'Send Reply To LINE'}
+              </button>
               <button
                 type="button"
                 onClick={handleCopyUserId}

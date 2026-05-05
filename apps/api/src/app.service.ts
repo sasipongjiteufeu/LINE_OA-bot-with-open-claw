@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { LineConfig } from './entities/line-config.entity';
+import { HandoffService } from './handoff/handoff.service';
 
 export interface IssueLineAccessTokenInput {
   channelId?: string;
@@ -36,6 +37,10 @@ export interface LineWebhookEvent {
   type?: string;
   timestamp?: number;
   source?: LineWebhookSource;
+  message?: {
+    type?: string;
+    text?: string;
+  };
 }
 
 export interface LineWebhookInput {
@@ -86,6 +91,7 @@ export class AppService {
   constructor(
     @InjectRepository(LineConfig)
     private readonly lineConfigRepository: Repository<LineConfig>,
+    private readonly handoffService: HandoffService,
   ) {}
 
   getHello(): string {
@@ -184,14 +190,19 @@ export class AppService {
     };
   }
 
-  receiveLineWebhook(input: LineWebhookInput = {}) {
+  async receiveLineWebhook(input: LineWebhookInput = {}) {
     const events = Array.isArray(input.events) ? input.events : [];
     let capturedRecipientCount = 0;
+    let capturedHandoffMessageCount = 0;
 
     for (const event of events) {
       const record = this.captureLineRecipient(event);
       if (record) {
         capturedRecipientCount += 1;
+      }
+
+      if (await this.captureHandoffMessage(event)) {
+        capturedHandoffMessageCount += 1;
       }
     }
 
@@ -199,6 +210,7 @@ export class AppService {
       ok: true,
       eventCount: events.length,
       capturedRecipientCount,
+      capturedHandoffMessageCount,
     };
   }
 
@@ -363,6 +375,23 @@ export class AppService {
     );
 
     return record;
+  }
+
+  private async captureHandoffMessage(event: LineWebhookEvent) {
+    const text = event.message?.type === 'text' ? event.message.text?.trim() : '';
+    const lineUserId = event.source?.userId?.trim();
+
+    if (event.type !== 'message' || !text || !lineUserId) {
+      return false;
+    }
+
+    await this.handoffService.receiveUserLineMessage({
+      lineUserId,
+      message: text,
+      sourceType: 'line_webhook',
+    });
+
+    return true;
   }
 
   private inferSourceType(source: LineWebhookSource) {

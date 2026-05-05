@@ -14,6 +14,8 @@ import ToastChip from './components/ToastChip'
 import UsersPage from './components/UsersPage'
 import { navItems, pageMeta } from './data/dashboardData'
 
+const LIFF_ID = import.meta.env.VITE_LIFF_ID?.trim() || ''
+
 const pageComponents = {
   documents: DocumentsPage,
   faq: FaqPage,
@@ -25,12 +27,34 @@ const pageComponents = {
   settings: SettingsPage,
 }
 
+function isLikelyLineClient() {
+  if (typeof navigator === 'undefined') {
+    return false
+  }
+
+  const userAgent = navigator.userAgent || ''
+
+  return /Line\/|LIFF|LIFFSDK/i.test(userAgent)
+}
+
+function hasLiffLaunchParams(searchParams) {
+  return [
+    'liff.state',
+    'liff.referrer',
+    'liffClientId',
+    'access_token',
+    'id_token',
+    'code',
+  ].some((key) => searchParams.has(key))
+}
+
 function getStandaloneView() {
   if (typeof window === 'undefined') {
     return ''
   }
 
-  const view = new URLSearchParams(window.location.search).get('view')?.trim().toLowerCase() || ''
+  const searchParams = new URLSearchParams(window.location.search)
+  const view = searchParams.get('view')?.trim().toLowerCase() || ''
   const hash = window.location.hash.replace(/^#/, '').trim().toLowerCase()
 
   if (
@@ -39,6 +63,10 @@ function getStandaloneView() {
     hash === 'handoff-intake' ||
     hash === 'handoff-liff'
   ) {
+    return 'handoff-intake'
+  }
+
+  if (LIFF_ID && (hasLiffLaunchParams(searchParams) || isLikelyLineClient())) {
     return 'handoff-intake'
   }
 

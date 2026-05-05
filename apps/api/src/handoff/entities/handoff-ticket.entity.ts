@@ -2,9 +2,11 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { HandoffMessage } from './handoff-message.entity';
 
 @Entity({ name: 'handoff_ticket' })
 export class HandoffTicket {
@@ -28,6 +30,9 @@ export class HandoffTicket {
 
   @Column({ name: 'status', type: 'varchar', length: 50, default: 'new' })
   status!: string;
+
+  @OneToMany(() => HandoffMessage, (message) => message.ticket)
+  messages!: HandoffMessage[];
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;

@@ -19,6 +19,11 @@ export class HandoffController {
     return this.handoffService.createTicket(body);
   }
 
+  @Get('tickets/:id/messages')
+  listTicketMessages(@Param('id', ParseIntPipe) id: number) {
+    return this.handoffService.listTicketMessages(id);
+  }
+
   @Patch('tickets/:id')
   updateTicketStatus(
     @Param('id', ParseIntPipe) id: number,
