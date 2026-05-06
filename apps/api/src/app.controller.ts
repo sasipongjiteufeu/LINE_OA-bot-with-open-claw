@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Param,
   ParseIntPipe,
@@ -45,6 +46,7 @@ class ReceiveLineWebhookBody {
       text?: string;
     };
   }>;
+  [key: string]: unknown;
 }
 
 class SendHandoffReplyBody extends IssueLineAccessTokenBody {
@@ -77,8 +79,11 @@ export class AppController {
 
   @HttpCode(200)
   @Post('line/webhook')
-  receiveLineWebhook(@Body() body: ReceiveLineWebhookBody = {}) {
-    return this.appService.receiveLineWebhook(body);
+  receiveLineWebhook(
+    @Body() body: ReceiveLineWebhookBody = {},
+    @Headers('x-line-signature') lineSignature?: string,
+  ) {
+    return this.appService.receiveLineWebhook(body, lineSignature);
   }
 
   @Post('handoff/tickets/:id/reply')

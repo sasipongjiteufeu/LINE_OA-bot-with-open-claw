@@ -46,6 +46,7 @@ export interface LineWebhookEvent {
 export interface LineWebhookInput {
   destination?: string;
   events?: LineWebhookEvent[];
+  [key: string]: unknown;
 }
 
 interface LineAccessTokenResponse {
@@ -190,10 +191,11 @@ export class AppService {
     };
   }
 
-  async receiveLineWebhook(input: LineWebhookInput = {}) {
+  async receiveLineWebhook(input: LineWebhookInput = {}, lineSignature = '') {
     const events = Array.isArray(input.events) ? input.events : [];
     let capturedRecipientCount = 0;
     let capturedHandoffMessageCount = 0;
+    const forwardedBotnoiEvents: LineWebhookEvent[] = [];
 
     for (const event of events) {
       const record = this.captureLineRecipient(event);
@@ -203,14 +205,24 @@ export class AppService {
 
       if (await this.captureHandoffMessage(event)) {
         capturedHandoffMessageCount += 1;
+      } else {
+        forwardedBotnoiEvents.push(event);
       }
     }
+
+    const forwardedBotnoiEventCount = await this.forwardWebhookEventsToBotnoi(
+      input,
+      forwardedBotnoiEvents,
+      lineSignature,
+    );
 
     return {
       ok: true,
       eventCount: events.length,
       capturedRecipientCount,
       capturedHandoffMessageCount,
+      forwardedBotnoiEventCount,
+      botnoiConfigured: Boolean(this.getBotnoiWebhookUrl()),
     };
   }
 
@@ -385,6 +397,10 @@ export class AppService {
       return false;
     }
 
+    if (!(await this.handoffService.hasActiveHumanHandoff(lineUserId))) {
+      return false;
+    }
+
     await this.handoffService.receiveUserLineMessage({
       lineUserId,
       message: text,
@@ -412,6 +428,55 @@ export class AppService {
 
   private getConfiguredEnvAccessToken() {
     return this.normalizeLineValue(process.env.LINE_CHANNEL_ACCESS_TOKEN);
+  }
+
+  private getBotnoiWebhookUrl() {
+    return this.normalizeLineValue(process.env.BOTNOI_WEBHOOK_URL);
+  }
+
+  private async forwardWebhookEventsToBotnoi(
+    input: LineWebhookInput,
+    events: LineWebhookEvent[],
+    lineSignature: string,
+  ) {
+    const botnoiWebhookUrl = this.getBotnoiWebhookUrl();
+
+    if (!botnoiWebhookUrl || !events.length) {
+      return 0;
+    }
+
+    const forwardBody = {
+      ...input,
+      events,
+    };
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+
+    if (lineSignature.trim()) {
+      headers['x-line-signature'] = lineSignature.trim();
+    }
+
+    try {
+      const response = await fetch(botnoiWebhookUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(forwardBody),
+      });
+
+      if (!response.ok) {
+        this.logger.warn(
+          `Botnoi webhook returned status ${response.status}. Events were not handled by Botnoi.`,
+        );
+        return 0;
+      }
+
+      return events.length;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      this.logger.warn(`Cannot forward LINE webhook events to Botnoi: ${message}`);
+      return 0;
+    }
   }
 
   private async getStoredLineConfig() {

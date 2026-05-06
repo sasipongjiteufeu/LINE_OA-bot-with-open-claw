@@ -81,6 +81,23 @@ export class HandoffService {
     return this.toTicketResponse(await this.getTicketEntityById(id));
   }
 
+  async hasActiveHumanHandoff(lineUserId?: string | null) {
+    const normalizedLineUserId = lineUserId?.trim();
+
+    if (!normalizedLineUserId) {
+      return false;
+    }
+
+    const latestTicket = await this.handoffTicketRepository
+      .createQueryBuilder('ticket')
+      .where('ticket.lineUserId = :lineUserId', { lineUserId: normalizedLineUserId })
+      .orderBy('ticket.updatedAt', 'DESC')
+      .addOrderBy('ticket.id', 'DESC')
+      .getOne();
+
+    return Boolean(latestTicket && latestTicket.status !== 'resolved');
+  }
+
   async listTicketMessages(id: number): Promise<HandoffMessageResponse[]> {
     await this.getTicketEntityById(id);
 
@@ -176,7 +193,6 @@ export class HandoffService {
     const openTicket = await this.handoffTicketRepository
       .createQueryBuilder('ticket')
       .where('ticket.lineUserId = :lineUserId', { lineUserId })
-      .andWhere('ticket.status != :resolved', { resolved: 'resolved' })
       .orderBy('ticket.updatedAt', 'DESC')
       .addOrderBy('ticket.id', 'DESC')
       .getOne();
@@ -189,6 +205,11 @@ export class HandoffService {
         message,
         sourceType: input.sourceType?.trim() || 'line_webhook',
       });
+    }
+
+    if (openTicket.status === 'resolved') {
+      openTicket.status = 'in_progress';
+      await this.handoffTicketRepository.save(openTicket);
     }
 
     await this.appendMessageToTicket(openTicket, {
