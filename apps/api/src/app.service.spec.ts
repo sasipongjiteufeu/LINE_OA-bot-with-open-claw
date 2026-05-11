@@ -14,6 +14,12 @@ function createLineConfigRepository() {
   };
 }
 
+function createHandoffService() {
+  return {
+    receiveUserLineMessage: jest.fn().mockResolvedValue({ id: 1 }),
+  };
+}
+
 describe('AppService', () => {
   const originalEnv = { ...process.env };
   const originalFetch = global.fetch;
@@ -36,7 +42,7 @@ describe('AppService', () => {
       },
     ]);
 
-    const service = new AppService(repository as any);
+    const service = new AppService(repository as any, createHandoffService() as any);
 
     await expect(service.getLineConfig()).resolves.toMatchObject({
       channelId: '2000123456',
@@ -49,7 +55,10 @@ describe('AppService', () => {
 
   it('ignores placeholder LINE access token values from env config', async () => {
     process.env.LINE_CHANNEL_ACCESS_TOKEN = 'xxxxx';
-    const service = new AppService(createLineConfigRepository() as any);
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      createHandoffService() as any,
+    );
 
     await expect(service.getLineConfig()).resolves.toMatchObject({
       hasAccessToken: false,
@@ -83,7 +92,7 @@ describe('AppService', () => {
         },
       ]);
 
-    const service = new AppService(repository as any);
+    const service = new AppService(repository as any, createHandoffService() as any);
     const result = await service.updateLineConfig({
       channelId: 'new-channel',
       channelSecret: 'new-secret',
@@ -111,7 +120,10 @@ describe('AppService', () => {
     const fetchMock = jest.fn().mockResolvedValue(new Response('', { status: 200 }));
     global.fetch = fetchMock as typeof fetch;
 
-    const service = new AppService(createLineConfigRepository() as any);
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      createHandoffService() as any,
+    );
     const result = await service.sendLineTestMessage({
       to: 'U1234567890',
       message: 'hello from test',
@@ -162,7 +174,7 @@ describe('AppService', () => {
       .mockResolvedValueOnce(new Response('', { status: 200 }));
     global.fetch = fetchMock as typeof fetch;
 
-    const service = new AppService(repository as any);
+    const service = new AppService(repository as any, createHandoffService() as any);
     const result = await service.sendLineTestMessage({
       to: 'U1234567890',
       message: 'hello from issued token',
@@ -207,7 +219,10 @@ describe('AppService', () => {
       .mockResolvedValueOnce(new Response('', { status: 200 }));
     global.fetch = fetchMock as typeof fetch;
 
-    const service = new AppService(createLineConfigRepository() as any);
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      createHandoffService() as any,
+    );
     const result = await service.sendLineTestMessage({
       channelId: '2000123456',
       channelSecret: 'secret-value',
@@ -234,7 +249,10 @@ describe('AppService', () => {
   });
 
   it('rejects empty recipient ids', async () => {
-    const service = new AppService(createLineConfigRepository() as any);
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      createHandoffService() as any,
+    );
 
     await expect(
       service.sendLineTestMessage({
@@ -245,7 +263,8 @@ describe('AppService', () => {
 
   it('captures webhook recipient ids for later lookup', async () => {
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
-    const service = new AppService(createLineConfigRepository() as any);
+    const handoffService = createHandoffService();
+    const service = new AppService(createLineConfigRepository() as any, handoffService as any);
 
     const result = await service.receiveLineWebhook({
       events: [
@@ -294,8 +313,43 @@ describe('AppService', () => {
     ]);
   });
 
+  it('stores incoming LINE text messages in handoff', async () => {
+    const handoffService = createHandoffService();
+    const service = new AppService(createLineConfigRepository() as any, handoffService as any);
+
+    const result = await service.receiveLineWebhook({
+      events: [
+        {
+          type: 'message',
+          source: {
+            type: 'user',
+            userId: 'U1234567890',
+          },
+          message: {
+            type: 'text',
+            text: 'hi again',
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      capturedHandoffMessageCount: 1,
+    });
+    expect(handoffService.receiveUserLineMessage).toHaveBeenCalledWith({
+      displayName: undefined,
+      lineUserId: 'U1234567890',
+      message: 'hi again',
+      pictureUrl: undefined,
+      sourceType: 'line_webhook',
+    });
+  });
+
   it('ignores webhook events without a usable recipient id', async () => {
-    const service = new AppService(createLineConfigRepository() as any);
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      createHandoffService() as any,
+    );
 
     const result = await service.receiveLineWebhook({
       events: [
