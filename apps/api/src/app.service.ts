@@ -195,7 +195,6 @@ export class AppService {
     const events = Array.isArray(input.events) ? input.events : [];
     let capturedRecipientCount = 0;
     let capturedHandoffMessageCount = 0;
-    const forwardedBotnoiEvents: LineWebhookEvent[] = [];
 
     for (const event of events) {
       const record = this.captureLineRecipient(event);
@@ -205,14 +204,12 @@ export class AppService {
 
       if (await this.captureHandoffMessage(event)) {
         capturedHandoffMessageCount += 1;
-      } else {
-        forwardedBotnoiEvents.push(event);
       }
     }
 
     const forwardedBotnoiEventCount = await this.forwardWebhookEventsToBotnoi(
       input,
-      forwardedBotnoiEvents,
+      events,
       lineSignature,
     );
 

@@ -95,7 +95,7 @@ export class HandoffService {
       .addOrderBy('ticket.id', 'DESC')
       .getOne();
 
-    return Boolean(latestTicket && latestTicket.status !== 'resolved');
+    return Boolean(latestTicket);
   }
 
   async listTicketMessages(id: number): Promise<HandoffMessageResponse[]> {
