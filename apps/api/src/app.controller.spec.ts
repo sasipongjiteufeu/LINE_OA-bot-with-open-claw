@@ -1,13 +1,14 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { HandoffService } from './handoff/handoff.service';
 
 describe('AppController', () => {
   let appController: AppController;
 
   const appService = {
     getHello: jest.fn(() => 'Hello World!'),
-    receiveLineWebhook: jest.fn((body) => ({
+    receiveLineWebhook: jest.fn(async (body) => ({
       ok: true,
       eventCount: body.events?.length ?? 0,
       capturedRecipientCount: body.events?.length ?? 0,
@@ -19,6 +20,10 @@ describe('AppController', () => {
       },
     ]),
   };
+  const handoffService = {
+    getTicketById: jest.fn(),
+    addAdminReply: jest.fn(),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -29,6 +34,10 @@ describe('AppController', () => {
         {
           provide: AppService,
           useValue: appService,
+        },
+        {
+          provide: HandoffService,
+          useValue: handoffService,
         },
       ],
     }).compile();
@@ -43,8 +52,8 @@ describe('AppController', () => {
   });
 
   describe('line webhook helpers', () => {
-    it('stores recipient ids from webhook events', () => {
-      expect(
+    it('stores recipient ids from webhook events', async () => {
+      await expect(
         appController.receiveLineWebhook({
           events: [
             {
@@ -56,7 +65,7 @@ describe('AppController', () => {
             },
           ],
         }),
-      ).toEqual({
+      ).resolves.toEqual({
         ok: true,
         eventCount: 1,
         capturedRecipientCount: 1,

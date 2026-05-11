@@ -243,11 +243,11 @@ describe('AppService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('captures webhook recipient ids for later lookup', () => {
+  it('captures webhook recipient ids for later lookup', async () => {
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
     const service = new AppService(createLineConfigRepository() as any);
 
-    const result = service.receiveLineWebhook({
+    const result = await service.receiveLineWebhook({
       events: [
         {
           type: 'message',
@@ -273,6 +273,9 @@ describe('AppService', () => {
       ok: true,
       eventCount: 2,
       capturedRecipientCount: 2,
+      capturedHandoffMessageCount: 0,
+      forwardedBotnoiEventCount: 0,
+      botnoiConfigured: false,
     });
     expect(service.getRecentLineRecipients()).toEqual([
       expect.objectContaining({
@@ -291,10 +294,10 @@ describe('AppService', () => {
     ]);
   });
 
-  it('ignores webhook events without a usable recipient id', () => {
+  it('ignores webhook events without a usable recipient id', async () => {
     const service = new AppService(createLineConfigRepository() as any);
 
-    const result = service.receiveLineWebhook({
+    const result = await service.receiveLineWebhook({
       events: [
         {
           type: 'message',
@@ -309,6 +312,9 @@ describe('AppService', () => {
       ok: true,
       eventCount: 1,
       capturedRecipientCount: 0,
+      capturedHandoffMessageCount: 0,
+      forwardedBotnoiEventCount: 0,
+      botnoiConfigured: false,
     });
     expect(service.getRecentLineRecipients()).toEqual([]);
   });

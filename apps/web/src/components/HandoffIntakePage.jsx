@@ -98,7 +98,7 @@ function HandoffIntakePage({ onToast = () => {} }) {
   const [statusNote, setStatusNote] = useState(
     LIFF_ID
       ? 'Connecting to LIFF and loading the LINE profile...'
-      : 'VITE_LIFF_ID is not set. The form still works, but LINE profile data will not auto-fill.',
+      : 'VITE_LIFF_ID is not set. Automatic LINE profile loading is required.',
   )
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
@@ -111,12 +111,18 @@ function HandoffIntakePage({ onToast = () => {} }) {
 
     async function initializeLiff() {
       if (!LIFF_ID) {
+        setIsInitializing(false)
         return
       }
 
       try {
         const liff = await loadLiffSdk()
         await liff.init({ liffId: LIFF_ID })
+
+        if (typeof liff.isLoggedIn === 'function' && !liff.isLoggedIn()) {
+          liff.login({ redirectUri: window.location.href })
+          return
+        }
 
         const nextForm = {
           displayName: '',
@@ -126,7 +132,7 @@ function HandoffIntakePage({ onToast = () => {} }) {
           sourceType: 'liff',
         }
 
-        if (typeof liff.isLoggedIn === 'function' && liff.isLoggedIn()) {
+        if (typeof liff.getProfile === 'function') {
           const profile = await liff.getProfile()
           nextForm.displayName = profile.displayName || ''
           nextForm.lineUserId = profile.userId || ''
@@ -149,15 +155,15 @@ function HandoffIntakePage({ onToast = () => {} }) {
         setCanCloseWindow(Boolean(typeof liff.isInClient === 'function' && liff.isInClient()))
         setStatusNote(
           nextForm.lineUserId
-            ? 'Connected to LIFF. The LINE profile fields were filled automatically.'
-            : 'LIFF loaded, but no LINE profile was available. The user can still type and submit.',
+            ? 'Connected to LIFF. Your LINE profile was loaded automatically.'
+            : 'LIFF loaded, but no LINE profile was available. Please open this link from LINE.',
         )
       } catch (error) {
         if (!isMounted) {
           return
         }
 
-        setStatusNote('LIFF is unavailable right now. The user can still submit the form manually.')
+        setStatusNote('LIFF is unavailable right now. Please open this link from LINE and try again.')
         setErrorMessage(error.message)
       } finally {
         if (isMounted) {
@@ -197,6 +203,12 @@ function HandoffIntakePage({ onToast = () => {} }) {
       return
     }
 
+    if (!form.lineUserId.trim()) {
+      setErrorMessage('LINE profile is required. Please open this handoff link from LINE.')
+      setSuccessMessage('')
+      return
+    }
+
     setIsSubmitting(true)
     setErrorMessage('')
     setSuccessMessage('')
@@ -206,7 +218,7 @@ function HandoffIntakePage({ onToast = () => {} }) {
         method: 'POST',
         body: {
           displayName: form.displayName.trim() || 'LINE User',
-          lineUserId: form.lineUserId.trim() || undefined,
+          lineUserId: form.lineUserId.trim(),
           pictureUrl: form.pictureUrl.trim() || undefined,
           message: form.message.trim(),
           sourceType: form.sourceType,
@@ -253,36 +265,29 @@ function HandoffIntakePage({ onToast = () => {} }) {
           </div>
 
           <form className="mt-6 grid grid-cols-1 gap-4" onSubmit={handleSubmit}>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                  Display Name
-                </label>
-                <input
-                  type="text"
-                  value={form.displayName}
-                  onChange={(event) => handleChange('displayName', event.target.value)}
-                  className="mt-2 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
-                  placeholder="LINE User"
-                />
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+                LINE Profile
               </div>
-
-              <div>
-                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                  LINE User ID
-                </label>
-                <input
-                  type="text"
-                  value={form.lineUserId}
-                  onChange={(event) => handleChange('lineUserId', event.target.value)}
-                  readOnly={Boolean(form.lineUserId)}
-                  className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100 read-only:cursor-not-allowed read-only:bg-slate-100"
-                  placeholder="Auto-filled from LIFF when available"
-                />
-                <div className="mt-2 text-xs text-slate-500">
-                  {form.lineUserId
-                    ? 'This ID was filled by LIFF and locked so LINE replies can map back to the same ticket.'
-                    : 'If LIFF is unavailable, the form can still submit, but later LINE replies may not map back automatically.'}
+              <div className="mt-3 flex items-center gap-3">
+                {form.pictureUrl ? (
+                  <img
+                    src={form.pictureUrl}
+                    alt={form.displayName || 'LINE profile'}
+                    className="h-12 w-12 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-200 text-sm font-semibold text-slate-600">
+                    {(form.displayName || 'L').slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-slate-900">
+                    {form.displayName || 'Waiting for LINE profile'}
+                  </div>
+                  <div className="mt-1 break-all text-xs text-slate-500">
+                    {form.lineUserId || 'User ID will load automatically from LIFF'}
+                  </div>
                 </div>
               </div>
             </div>
@@ -315,7 +320,7 @@ function HandoffIntakePage({ onToast = () => {} }) {
             <div className="flex flex-col gap-3 pt-2 sm:flex-row">
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isInitializing || !form.lineUserId}
                 className="flex-1 rounded-[1.2rem] bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
               >
                 {submitLabel}
@@ -337,7 +342,7 @@ function HandoffIntakePage({ onToast = () => {} }) {
             API target: {API_BASE_URL}
             {LIFF_ID
               ? ` | LIFF ID: ${LIFF_ID}`
-              : ' | Add VITE_LIFF_ID to enable automatic LINE profile loading.'}
+              : ' | Add VITE_LIFF_ID to enable required LINE profile loading.'}
           </div>
         </div>
       </section>

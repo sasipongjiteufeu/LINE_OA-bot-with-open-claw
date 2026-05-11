@@ -282,6 +282,7 @@ export class HandoffService {
     const directMatch = await this.handoffTicketRepository
       .createQueryBuilder('ticket')
       .where('ticket.lineUserId = :lineUserId', { lineUserId })
+      .andWhere('ticket.status != :resolvedStatus', { resolvedStatus: 'resolved' })
       .orderBy('ticket.updatedAt', 'DESC')
       .addOrderBy('ticket.id', 'DESC')
       .getOne();
@@ -298,6 +299,7 @@ export class HandoffService {
         .where('ticket.displayName = :displayName', {
           displayName: normalizedDisplayName,
         })
+        .andWhere('ticket.status != :resolvedStatus', { resolvedStatus: 'resolved' })
         .andWhere('ticket.updatedAt >= :cutoff', {
           cutoff: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
         })
@@ -317,6 +319,7 @@ export class HandoffService {
       .where('ticket.updatedAt >= :cutoff', {
         cutoff: new Date(Date.now() - 24 * 60 * 60 * 1000),
       })
+      .andWhere('ticket.status != :resolvedStatus', { resolvedStatus: 'resolved' })
       .orderBy('ticket.updatedAt', 'DESC')
       .addOrderBy('ticket.id', 'DESC')
       .take(2)
