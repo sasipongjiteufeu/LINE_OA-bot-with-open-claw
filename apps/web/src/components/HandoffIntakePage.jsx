@@ -45,7 +45,7 @@ async function handoffRequest(path, { method = 'GET', body } = {}) {
     const errorText = Array.isArray(data?.message)
       ? data.message.join(', ')
       : data?.message || (typeof data === 'string' ? data : '')
-    throw new Error(errorText || `Request failed with status ${response.status}.`)
+    throw new Error(errorText || `API ${path} returned status ${response.status}.`)
   }
 
   return data
@@ -105,6 +105,25 @@ function readProfileFromIdToken(liff) {
   }
 }
 
+function readProfileFromContext(context) {
+  if (!context?.userId) {
+    return null
+  }
+
+  return {
+    displayName: '',
+    userId: context.userId,
+    pictureUrl: '',
+  }
+}
+
+function getLiffErrorMessage(error) {
+  const code = error?.code ? `${error.code}: ` : ''
+  const message = error instanceof Error ? error.message : String(error || 'Unknown LIFF error')
+
+  return `${code}${message}`
+}
+
 function HandoffIntakePage({ onToast = () => {} }) {
   const [form, setForm] = useState({
     displayName: '',
@@ -137,11 +156,15 @@ function HandoffIntakePage({ onToast = () => {} }) {
         const liff = await loadLiffSdk()
         await liff.init({ liffId: LIFF_ID })
 
-        if (typeof liff.isLoggedIn === 'function' && !liff.isLoggedIn()) {
+        const isInClient = Boolean(typeof liff.isInClient === 'function' && liff.isInClient())
+        const isLoggedIn = Boolean(typeof liff.isLoggedIn !== 'function' || liff.isLoggedIn())
+
+        if (!isLoggedIn && !isInClient) {
           liff.login()
           return
         }
 
+        const context = typeof liff.getContext === 'function' ? liff.getContext() : null
         const nextForm = {
           displayName: '',
           lineUserId: '',
@@ -151,18 +174,19 @@ function HandoffIntakePage({ onToast = () => {} }) {
         }
 
         if (typeof liff.getProfile === 'function') {
-          const profile = await liff.getProfile().catch(() => readProfileFromIdToken(liff))
+          const profile = await liff
+            .getProfile()
+            .catch(() => readProfileFromIdToken(liff) || readProfileFromContext(context))
           nextForm.displayName = profile?.displayName || ''
           nextForm.lineUserId = profile?.userId || ''
           nextForm.pictureUrl = profile?.pictureUrl || ''
         } else {
-          const profile = readProfileFromIdToken(liff)
+          const profile = readProfileFromIdToken(liff) || readProfileFromContext(context)
           nextForm.displayName = profile?.displayName || ''
           nextForm.lineUserId = profile?.userId || ''
           nextForm.pictureUrl = profile?.pictureUrl || ''
         }
 
-        const context = typeof liff.getContext === 'function' ? liff.getContext() : null
         if (context?.type) {
           nextForm.sourceType = `liff_${context.type}`
         }
@@ -175,7 +199,7 @@ function HandoffIntakePage({ onToast = () => {} }) {
           ...current,
           ...nextForm,
         }))
-        setCanCloseWindow(Boolean(typeof liff.isInClient === 'function' && liff.isInClient()))
+        setCanCloseWindow(isInClient)
         setStatusNote(
           nextForm.lineUserId
             ? 'Connected to LIFF. Your LINE profile was loaded automatically.'
@@ -187,7 +211,7 @@ function HandoffIntakePage({ onToast = () => {} }) {
         }
 
         setStatusNote('LIFF is unavailable right now. Please open this link from LINE and try again.')
-        setErrorMessage(error.message)
+        setErrorMessage(getLiffErrorMessage(error))
       } finally {
         if (isMounted) {
           setIsInitializing(false)
