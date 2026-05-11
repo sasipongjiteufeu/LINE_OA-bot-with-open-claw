@@ -66,6 +66,13 @@ export interface LinePushMessageApiResponse {
   }>;
 }
 
+interface LineUserProfileResponse {
+  userId?: string;
+  displayName?: string;
+  pictureUrl?: string;
+  statusMessage?: string;
+}
+
 export interface SendLineTestMessageResult {
   to: string;
   message: string;
@@ -394,13 +401,17 @@ export class AppService {
       return false;
     }
 
-    if (!(await this.handoffService.hasActiveHumanHandoff(lineUserId))) {
+    const profile = await this.getLineUserProfile(lineUserId);
+
+    if (!(await this.handoffService.hasActiveHumanHandoff(lineUserId, profile?.displayName))) {
       return false;
     }
 
     await this.handoffService.receiveUserLineMessage({
+      displayName: profile?.displayName,
       lineUserId,
       message: text,
+      pictureUrl: profile?.pictureUrl,
       sourceType: 'line_webhook',
     });
 
@@ -429,6 +440,38 @@ export class AppService {
 
   private getBotnoiWebhookUrl() {
     return this.normalizeLineValue(process.env.BOTNOI_WEBHOOK_URL);
+  }
+
+  private async getLineUserProfile(lineUserId: string) {
+    const accessToken = this.getConfiguredEnvAccessToken();
+
+    if (!accessToken) {
+      return null;
+    }
+
+    try {
+      const response = await fetch(
+        `https://api.line.me/v2/bot/profile/${encodeURIComponent(lineUserId)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        },
+      );
+
+      if (!response.ok) {
+        this.logger.warn(
+          `Cannot load LINE profile for ${lineUserId}. LINE returned ${response.status}.`,
+        );
+        return null;
+      }
+
+      return (await response.json()) as LineUserProfileResponse;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      this.logger.warn(`Cannot load LINE profile for ${lineUserId}: ${message}`);
+      return null;
+    }
   }
 
   private async forwardWebhookEventsToBotnoi(

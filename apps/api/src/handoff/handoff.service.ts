@@ -81,19 +81,18 @@ export class HandoffService {
     return this.toTicketResponse(await this.getTicketEntityById(id));
   }
 
-  async hasActiveHumanHandoff(lineUserId?: string | null) {
+  async hasActiveHumanHandoff(lineUserId?: string | null, displayName?: string | null) {
     const normalizedLineUserId = lineUserId?.trim();
+    const normalizedDisplayName = displayName?.trim() || '';
 
     if (!normalizedLineUserId) {
       return false;
     }
 
-    const latestTicket = await this.handoffTicketRepository
-      .createQueryBuilder('ticket')
-      .where('ticket.lineUserId = :lineUserId', { lineUserId: normalizedLineUserId })
-      .orderBy('ticket.updatedAt', 'DESC')
-      .addOrderBy('ticket.id', 'DESC')
-      .getOne();
+    const latestTicket = await this.findLatestTrackedTicketForLineUser(
+      normalizedLineUserId,
+      normalizedDisplayName,
+    );
 
     return Boolean(latestTicket);
   }
@@ -190,12 +189,10 @@ export class HandoffService {
       return null;
     }
 
-    const openTicket = await this.handoffTicketRepository
-      .createQueryBuilder('ticket')
-      .where('ticket.lineUserId = :lineUserId', { lineUserId })
-      .orderBy('ticket.updatedAt', 'DESC')
-      .addOrderBy('ticket.id', 'DESC')
-      .getOne();
+    const openTicket = await this.findLatestTrackedTicketForLineUser(
+      lineUserId,
+      input.displayName?.trim(),
+    );
 
     if (!openTicket) {
       return this.createTicket({
@@ -207,8 +204,29 @@ export class HandoffService {
       });
     }
 
+    let shouldSaveTicket = false;
+
+    if (input.displayName?.trim() && openTicket.displayName !== input.displayName.trim()) {
+      openTicket.displayName = input.displayName.trim();
+      shouldSaveTicket = true;
+    }
+
+    if (input.pictureUrl?.trim() && openTicket.pictureUrl !== input.pictureUrl.trim()) {
+      openTicket.pictureUrl = input.pictureUrl.trim();
+      shouldSaveTicket = true;
+    }
+
+    if (openTicket.lineUserId !== lineUserId) {
+      openTicket.lineUserId = lineUserId;
+      shouldSaveTicket = true;
+    }
+
     if (openTicket.status === 'resolved') {
       openTicket.status = 'in_progress';
+      shouldSaveTicket = true;
+    }
+
+    if (shouldSaveTicket) {
       await this.handoffTicketRepository.save(openTicket);
     }
 
@@ -258,6 +276,58 @@ export class HandoffService {
     }
 
     return ticket;
+  }
+
+  private async findLatestTrackedTicketForLineUser(lineUserId: string, displayName = '') {
+    const directMatch = await this.handoffTicketRepository
+      .createQueryBuilder('ticket')
+      .where('ticket.lineUserId = :lineUserId', { lineUserId })
+      .orderBy('ticket.updatedAt', 'DESC')
+      .addOrderBy('ticket.id', 'DESC')
+      .getOne();
+
+    if (directMatch) {
+      return directMatch;
+    }
+
+    const normalizedDisplayName = displayName.trim();
+
+    if (normalizedDisplayName) {
+      const displayNameMatches = await this.handoffTicketRepository
+        .createQueryBuilder('ticket')
+        .where('ticket.displayName = :displayName', {
+          displayName: normalizedDisplayName,
+        })
+        .andWhere('ticket.updatedAt >= :cutoff', {
+          cutoff: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
+        })
+        .orderBy('ticket.updatedAt', 'DESC')
+        .addOrderBy('ticket.id', 'DESC')
+        .take(2)
+        .getMany();
+
+      if (displayNameMatches.length === 1) {
+        displayNameMatches[0].lineUserId = lineUserId;
+        return this.handoffTicketRepository.save(displayNameMatches[0]);
+      }
+    }
+
+    const recentTickets = await this.handoffTicketRepository
+      .createQueryBuilder('ticket')
+      .where('ticket.updatedAt >= :cutoff', {
+        cutoff: new Date(Date.now() - 24 * 60 * 60 * 1000),
+      })
+      .orderBy('ticket.updatedAt', 'DESC')
+      .addOrderBy('ticket.id', 'DESC')
+      .take(2)
+      .getMany();
+
+    if (recentTickets.length !== 1) {
+      return null;
+    }
+
+    recentTickets[0].lineUserId = lineUserId;
+    return this.handoffTicketRepository.save(recentTickets[0]);
   }
 
   private toTicketResponse(ticket: HandoffTicket): HandoffTicketResponse {

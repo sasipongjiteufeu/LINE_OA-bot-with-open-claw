@@ -275,9 +275,15 @@ function HandoffIntakePage({ onToast = () => {} }) {
                   type="text"
                   value={form.lineUserId}
                   onChange={(event) => handleChange('lineUserId', event.target.value)}
-                  className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
+                  readOnly={Boolean(form.lineUserId)}
+                  className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100 read-only:cursor-not-allowed read-only:bg-slate-100"
                   placeholder="Auto-filled from LIFF when available"
                 />
+                <div className="mt-2 text-xs text-slate-500">
+                  {form.lineUserId
+                    ? 'This ID was filled by LIFF and locked so LINE replies can map back to the same ticket.'
+                    : 'If LIFF is unavailable, the form can still submit, but later LINE replies may not map back automatically.'}
+                </div>
               </div>
             </div>
 
