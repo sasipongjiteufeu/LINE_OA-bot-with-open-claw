@@ -87,6 +87,24 @@ function loadLiffSdk() {
   return liffSdkPromise
 }
 
+function readProfileFromIdToken(liff) {
+  if (typeof liff.getDecodedIDToken !== 'function') {
+    return null
+  }
+
+  const idToken = liff.getDecodedIDToken()
+
+  if (!idToken?.sub) {
+    return null
+  }
+
+  return {
+    displayName: idToken.name || '',
+    userId: idToken.sub,
+    pictureUrl: idToken.picture || '',
+  }
+}
+
 function HandoffIntakePage({ onToast = () => {} }) {
   const [form, setForm] = useState({
     displayName: '',
@@ -120,7 +138,7 @@ function HandoffIntakePage({ onToast = () => {} }) {
         await liff.init({ liffId: LIFF_ID })
 
         if (typeof liff.isLoggedIn === 'function' && !liff.isLoggedIn()) {
-          liff.login({ redirectUri: window.location.href })
+          liff.login()
           return
         }
 
@@ -133,10 +151,15 @@ function HandoffIntakePage({ onToast = () => {} }) {
         }
 
         if (typeof liff.getProfile === 'function') {
-          const profile = await liff.getProfile()
-          nextForm.displayName = profile.displayName || ''
-          nextForm.lineUserId = profile.userId || ''
-          nextForm.pictureUrl = profile.pictureUrl || ''
+          const profile = await liff.getProfile().catch(() => readProfileFromIdToken(liff))
+          nextForm.displayName = profile?.displayName || ''
+          nextForm.lineUserId = profile?.userId || ''
+          nextForm.pictureUrl = profile?.pictureUrl || ''
+        } else {
+          const profile = readProfileFromIdToken(liff)
+          nextForm.displayName = profile?.displayName || ''
+          nextForm.lineUserId = profile?.userId || ''
+          nextForm.pictureUrl = profile?.pictureUrl || ''
         }
 
         const context = typeof liff.getContext === 'function' ? liff.getContext() : null
