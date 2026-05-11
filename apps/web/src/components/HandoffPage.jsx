@@ -8,6 +8,7 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:300
 const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
   ? { 'ngrok-skip-browser-warning': '1' }
   : {}
+const LIFF_ID = import.meta.env.VITE_LIFF_ID?.trim() || ''
 
 function getHandoffTone(status) {
   if (status === 'resolved') {
@@ -161,6 +162,10 @@ function HandoffPage({ onToast = () => {} }) {
     tickets.find((ticket) => ticket.id === selectedTicketId) || filteredTickets[0] || null
 
   const liffUrl = useMemo(() => {
+    if (LIFF_ID) {
+      return `https://liff.line.me/${LIFF_ID}`
+    }
+
     if (typeof window === 'undefined') {
       return '?view=handoff-intake'
     }
