@@ -16,6 +16,7 @@ function createLineConfigRepository() {
 
 function createHandoffService() {
   return {
+    hasActiveHumanHandoff: jest.fn().mockResolvedValue(false),
     receiveUserLineMessage: jest.fn().mockResolvedValue({ id: 1 }),
   };
 }
@@ -315,6 +316,7 @@ describe('AppService', () => {
 
   it('stores incoming LINE text messages in handoff', async () => {
     const handoffService = createHandoffService();
+    handoffService.hasActiveHumanHandoff.mockResolvedValue(true);
     const service = new AppService(createLineConfigRepository() as any, handoffService as any);
 
     const result = await service.receiveLineWebhook({
@@ -343,6 +345,33 @@ describe('AppService', () => {
       pictureUrl: undefined,
       sourceType: 'line_webhook',
     });
+  });
+
+  it('ignores incoming LINE text when there is no active handoff ticket', async () => {
+    const handoffService = createHandoffService();
+    const service = new AppService(createLineConfigRepository() as any, handoffService as any);
+
+    const result = await service.receiveLineWebhook({
+      events: [
+        {
+          type: 'message',
+          source: {
+            type: 'user',
+            userId: 'U1234567890',
+          },
+          message: {
+            type: 'text',
+            text: 'normal chat message',
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      capturedHandoffMessageCount: 0,
+    });
+    expect(handoffService.hasActiveHumanHandoff).toHaveBeenCalledWith('U1234567890');
+    expect(handoffService.receiveUserLineMessage).not.toHaveBeenCalled();
   });
 
   it('ignores webhook events without a usable recipient id', async () => {

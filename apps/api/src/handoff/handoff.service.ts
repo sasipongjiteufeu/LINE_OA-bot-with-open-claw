@@ -81,18 +81,14 @@ export class HandoffService {
     return this.toTicketResponse(await this.getTicketEntityById(id));
   }
 
-  async hasActiveHumanHandoff(lineUserId?: string | null, displayName?: string | null) {
+  async hasActiveHumanHandoff(lineUserId?: string | null) {
     const normalizedLineUserId = lineUserId?.trim();
-    const normalizedDisplayName = displayName?.trim() || '';
 
     if (!normalizedLineUserId) {
       return false;
     }
 
-    const latestTicket = await this.findLatestTrackedTicketForLineUser(
-      normalizedLineUserId,
-      normalizedDisplayName,
-    );
+    const latestTicket = await this.findLatestActiveTicketForLineUser(normalizedLineUserId);
 
     return Boolean(latestTicket);
   }
@@ -189,19 +185,10 @@ export class HandoffService {
       return null;
     }
 
-    const openTicket = await this.findLatestTrackedTicketForLineUser(
-      lineUserId,
-      input.displayName?.trim(),
-    );
+    const openTicket = await this.findLatestActiveTicketForLineUser(lineUserId);
 
     if (!openTicket) {
-      return this.createTicket({
-        displayName: input.displayName?.trim() || lineUserId,
-        lineUserId,
-        pictureUrl: input.pictureUrl?.trim() || '',
-        message,
-        sourceType: input.sourceType?.trim() || 'line_webhook',
-      });
+      return null;
     }
 
     let shouldSaveTicket = false;
@@ -216,13 +203,8 @@ export class HandoffService {
       shouldSaveTicket = true;
     }
 
-    if (openTicket.lineUserId !== lineUserId) {
-      openTicket.lineUserId = lineUserId;
-      shouldSaveTicket = true;
-    }
-
-    if (openTicket.status === 'resolved') {
-      openTicket.status = 'in_progress';
+    if (openTicket.message !== message) {
+      openTicket.message = message;
       shouldSaveTicket = true;
     }
 
@@ -278,59 +260,14 @@ export class HandoffService {
     return ticket;
   }
 
-  private async findLatestTrackedTicketForLineUser(lineUserId: string, displayName = '') {
-    const directMatch = await this.handoffTicketRepository
+  private async findLatestActiveTicketForLineUser(lineUserId: string) {
+    return this.handoffTicketRepository
       .createQueryBuilder('ticket')
       .where('ticket.lineUserId = :lineUserId', { lineUserId })
       .andWhere('ticket.status != :resolvedStatus', { resolvedStatus: 'resolved' })
       .orderBy('ticket.updatedAt', 'DESC')
       .addOrderBy('ticket.id', 'DESC')
       .getOne();
-
-    if (directMatch) {
-      return directMatch;
-    }
-
-    const normalizedDisplayName = displayName.trim();
-
-    if (normalizedDisplayName) {
-      const displayNameMatches = await this.handoffTicketRepository
-        .createQueryBuilder('ticket')
-        .where('ticket.displayName = :displayName', {
-          displayName: normalizedDisplayName,
-        })
-        .andWhere('ticket.status != :resolvedStatus', { resolvedStatus: 'resolved' })
-        .andWhere('ticket.updatedAt >= :cutoff', {
-          cutoff: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
-        })
-        .orderBy('ticket.updatedAt', 'DESC')
-        .addOrderBy('ticket.id', 'DESC')
-        .take(2)
-        .getMany();
-
-      if (displayNameMatches.length === 1) {
-        displayNameMatches[0].lineUserId = lineUserId;
-        return this.handoffTicketRepository.save(displayNameMatches[0]);
-      }
-    }
-
-    const recentTickets = await this.handoffTicketRepository
-      .createQueryBuilder('ticket')
-      .where('ticket.updatedAt >= :cutoff', {
-        cutoff: new Date(Date.now() - 24 * 60 * 60 * 1000),
-      })
-      .andWhere('ticket.status != :resolvedStatus', { resolvedStatus: 'resolved' })
-      .orderBy('ticket.updatedAt', 'DESC')
-      .addOrderBy('ticket.id', 'DESC')
-      .take(2)
-      .getMany();
-
-    if (recentTickets.length !== 1) {
-      return null;
-    }
-
-    recentTickets[0].lineUserId = lineUserId;
-    return this.handoffTicketRepository.save(recentTickets[0]);
   }
 
   private toTicketResponse(ticket: HandoffTicket): HandoffTicketResponse {

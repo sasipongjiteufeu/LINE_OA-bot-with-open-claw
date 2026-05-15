@@ -401,6 +401,10 @@ export class AppService {
       return false;
     }
 
+    if (!(await this.handoffService.hasActiveHumanHandoff(lineUserId))) {
+      return false;
+    }
+
     const profile = await this.getLineUserProfile(lineUserId);
 
     await this.handoffService.receiveUserLineMessage({
