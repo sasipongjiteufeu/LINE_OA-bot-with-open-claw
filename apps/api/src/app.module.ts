@@ -7,6 +7,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { LineConfig } from './entities/line-config.entity';
 import { DocumentsModule } from './documents/documents.module';
 import { HandoffModule } from './handoff/handoff.module';
+import { SatisfactionModule } from './satisfaction/satisfaction.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { HandoffModule } from './handoff/handoff.module';
     TypeOrmModule.forFeature([LineConfig]),
     DocumentsModule,
     HandoffModule,
+    SatisfactionModule,
     LoginModule,
   ],
   controllers: [AppController],

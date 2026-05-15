@@ -1,8 +1,191 @@
-import { feedbackMetrics, recentFeedback } from '../data/dashboardData'
+import { useEffect, useMemo, useState } from 'react'
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(
+  /\/$/,
+  '',
+)
+const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
+  ? { 'ngrok-skip-browser-warning': '1' }
+  : {}
+
+async function satisfactionRequest(path) {
+  let response
+
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      headers: API_REQUEST_HEADERS,
+    })
+  } catch {
+    throw new Error(`Cannot reach API at ${API_BASE_URL}.`)
+  }
+
+  const raw = await response.text()
+  let data = null
+
+  if (raw) {
+    try {
+      data = JSON.parse(raw)
+    } catch {
+      data = raw
+    }
+  }
+
+  if (!response.ok) {
+    const errorText = Array.isArray(data?.message)
+      ? data.message.join(', ')
+      : data?.message || (typeof data === 'string' ? data : '')
+    throw new Error(errorText || `Request failed with status ${response.status}.`)
+  }
+
+  return data
+}
+
+function formatDateTime(value) {
+  if (!value) {
+    return 'Unknown'
+  }
+
+  try {
+    return new Intl.DateTimeFormat('en', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(value))
+  } catch {
+    return value
+  }
+}
 
 function SatisfactionPage() {
+  const [report, setReport] = useState(null)
+  const [errorMessage, setErrorMessage] = useState('')
+  const [isLoading, setIsLoading] = useState(true)
+  const [isRefreshing, setIsRefreshing] = useState(false)
+
+  const voteUrl = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return '?view=satisfaction-vote'
+    }
+
+    return `${window.location.origin}${window.location.pathname}?view=satisfaction-vote`
+  }, [])
+
+  async function loadReport({ silent = false } = {}) {
+    if (!silent) {
+      setIsLoading(true)
+    } else {
+      setIsRefreshing(true)
+    }
+
+    try {
+      const nextReport = await satisfactionRequest('/satisfaction/report')
+      setReport(nextReport)
+      setErrorMessage('')
+    } catch (error) {
+      setErrorMessage(error.message)
+    } finally {
+      setIsLoading(false)
+      setIsRefreshing(false)
+    }
+  }
+
+  useEffect(() => {
+    let isMounted = true
+
+    async function loadInitialReport() {
+      try {
+        const nextReport = await satisfactionRequest('/satisfaction/report')
+
+        if (!isMounted) {
+          return
+        }
+
+        setReport(nextReport)
+        setErrorMessage('')
+      } catch (error) {
+        if (isMounted) {
+          setErrorMessage(error.message)
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    loadInitialReport()
+
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+  const total = report?.total || 0
+  const positive = report?.positive || 0
+  const negative = report?.negative || 0
+  const averageRating = report?.averageRating || 0
+  const distribution = report?.distribution || {}
+  const recentFeedback = Array.isArray(report?.recentFeedback) ? report.recentFeedback : []
+  const positivePercent = total ? ((positive / total) * 100).toFixed(1) : '0.0'
+  const negativePercent = total ? ((negative / total) * 100).toFixed(1) : '0.0'
+  const feedbackMetrics = [
+    { label: 'Total feedback', value: total.toLocaleString(), detail: 'All public link votes' },
+    { label: 'Positive', value: positive.toLocaleString(), detail: `${positivePercent}% rated 4-5` },
+    { label: 'Negative', value: negative.toLocaleString(), detail: `${negativePercent}% rated 1-2` },
+    {
+      label: 'Avg rating',
+      value: averageRating ? averageRating.toFixed(2) : '0.00',
+      detail: 'out of 5',
+    },
+  ]
+
+  async function handleCopyVoteUrl() {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable')
+      }
+
+      await navigator.clipboard.writeText(voteUrl)
+    } catch {
+      setErrorMessage('Cannot copy the vote URL from this browser.')
+    }
+  }
+
   return (
     <section className="space-y-5">
+      <div className="page-panel p-4">
+        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+          <div>
+            <div className="font-semibold text-slate-900">Public vote link</div>
+            <div className="mt-2 break-all rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+              {voteUrl}
+            </div>
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              onClick={handleCopyVoteUrl}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+            >
+              Copy Link
+            </button>
+            <button
+              type="button"
+              onClick={() => loadReport({ silent: true })}
+              disabled={isRefreshing}
+              className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+            >
+              {isRefreshing ? 'Refreshing...' : 'Refresh'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {errorMessage ? (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {errorMessage}
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
         {feedbackMetrics.map((metric) => (
           <div key={metric.label} className="page-panel p-4">
@@ -15,20 +198,25 @@ function SatisfactionPage() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="page-panel p-4">
-          <div className="font-semibold text-slate-900">Top failed intents</div>
-          <div className="mt-3 space-y-3 text-sm">
-            <div className="flex items-center justify-between">
-              <span>เอกสารเฉพาะทาง / ไม่พบในระบบ</span>
-              <span className="text-slate-500">84</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span>ขั้นตอนการเงิน / เบิกจ่ายซับซ้อน</span>
-              <span className="text-slate-500">61</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span>ติดต่อเจ้าหน้าที่</span>
-              <span className="text-slate-500">29</span>
-            </div>
+          <div className="font-semibold text-slate-900">Rating distribution</div>
+          <div className="mt-4 space-y-3 text-sm">
+            {[5, 4, 3, 2, 1].map((score) => {
+              const count = distribution[score] || 0
+              const percent = total ? Math.round((count / total) * 100) : 0
+
+              return (
+                <div key={score} className="grid grid-cols-[3.5rem_1fr_3rem] items-center gap-3">
+                  <div className="font-semibold text-slate-700">{score} star</div>
+                  <div className="h-3 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full rounded-full bg-amber-400"
+                      style={{ width: `${percent}%` }}
+                    />
+                  </div>
+                  <div className="text-right text-slate-500">{count}</div>
+                </div>
+              )
+            })}
           </div>
         </div>
 
@@ -39,20 +227,34 @@ function SatisfactionPage() {
               <thead className="bg-slate-50 text-slate-600">
                 <tr>
                   <th className="px-3 py-2 text-left">Time</th>
-                  <th className="px-3 py-2 text-left">User</th>
                   <th className="px-3 py-2 text-left">Score</th>
-                  <th className="px-3 py-2 text-left">Context</th>
+                  <th className="px-3 py-2 text-left">Reference</th>
+                  <th className="px-3 py-2 text-left">Comment</th>
                 </tr>
               </thead>
               <tbody>
-                {recentFeedback.map((item) => (
-                  <tr key={`${item.user}-${item.time}`} className="border-t border-slate-100">
-                    <td className="px-3 py-2">{item.time}</td>
-                    <td className="px-3 py-2">{item.user}</td>
-                    <td className="px-3 py-2">{item.score}</td>
-                    <td className="px-3 py-2">{item.context}</td>
+                {isLoading ? (
+                  <tr className="border-t border-slate-100">
+                    <td className="px-3 py-3 text-slate-500" colSpan="4">
+                      Loading satisfaction feedback...
+                    </td>
                   </tr>
-                ))}
+                ) : recentFeedback.length ? (
+                  recentFeedback.map((item) => (
+                    <tr key={item.id} className="border-t border-slate-100 align-top">
+                      <td className="px-3 py-2">{formatDateTime(item.createdAt)}</td>
+                      <td className="px-3 py-2">{item.rating} / 5</td>
+                      <td className="px-3 py-2">{item.reference || '-'}</td>
+                      <td className="px-3 py-2">{item.comment || '-'}</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr className="border-t border-slate-100">
+                    <td className="px-3 py-3 text-slate-500" colSpan="4">
+                      No satisfaction feedback yet.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

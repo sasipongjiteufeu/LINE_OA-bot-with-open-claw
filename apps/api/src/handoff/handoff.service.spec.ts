@@ -1,0 +1,231 @@
+import { HandoffService } from './handoff.service';
+
+type TicketRecord = {
+  id: number;
+  displayName: string;
+  lineUserId: string | null;
+  pictureUrl: string | null;
+  message: string;
+  sourceType: string;
+  status: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type MessageRecord = {
+  id: number;
+  ticket: TicketRecord;
+  senderType: string;
+  lineUserId: string | null;
+  message: string;
+  createdAt: Date;
+};
+
+function createTicketRepository() {
+  const tickets: TicketRecord[] = [];
+  let ticketId = 0;
+
+  const cloneTicket = (ticket: TicketRecord): TicketRecord => ({
+    ...ticket,
+    createdAt: new Date(ticket.createdAt),
+    updatedAt: new Date(ticket.updatedAt),
+  });
+
+  const repository = {
+    async find() {
+      return tickets
+        .slice()
+        .sort((left, right) => {
+          const updatedDiff = right.updatedAt.getTime() - left.updatedAt.getTime();
+          if (updatedDiff !== 0) {
+            return updatedDiff;
+          }
+
+          return right.id - left.id;
+        })
+        .map(cloneTicket);
+    },
+    async findOneBy({ id }: { id: number }) {
+      const ticket = tickets.find((entry) => entry.id === id);
+      return ticket ? cloneTicket(ticket) : null;
+    },
+    async save(value: Partial<TicketRecord>) {
+      if (typeof value.id === 'number') {
+        const index = tickets.findIndex((entry) => entry.id === value.id);
+        if (index === -1) {
+          throw new Error(`Ticket ${value.id} not found.`);
+        }
+
+        tickets[index] = {
+          ...tickets[index],
+          ...value,
+          createdAt: value.createdAt ?? tickets[index].createdAt,
+          updatedAt: value.updatedAt ?? new Date(),
+        };
+        return cloneTicket(tickets[index]);
+      }
+
+      const now = new Date();
+      const nextTicket: TicketRecord = {
+        id: ++ticketId,
+        displayName: value.displayName ?? 'LINE User',
+        lineUserId: value.lineUserId ?? null,
+        pictureUrl: value.pictureUrl ?? null,
+        message: value.message ?? '',
+        sourceType: value.sourceType ?? 'liff',
+        status: value.status ?? 'new',
+        createdAt: now,
+        updatedAt: now,
+      };
+      tickets.push(nextTicket);
+      return cloneTicket(nextTicket);
+    },
+    createQueryBuilder() {
+      let lineUserId = '';
+      let resolvedStatus = 'resolved';
+
+      return {
+        where(_query: string, params: Record<string, string>) {
+          lineUserId = params.lineUserId;
+          return this;
+        },
+        andWhere(_query: string, params: Record<string, string>) {
+          if (params.resolvedStatus) {
+            resolvedStatus = params.resolvedStatus;
+          }
+
+          return this;
+        },
+        orderBy() {
+          return this;
+        },
+        addOrderBy() {
+          return this;
+        },
+        async getOne() {
+          const match = tickets
+            .filter(
+              (ticket) =>
+                ticket.lineUserId === lineUserId && ticket.status !== resolvedStatus,
+            )
+            .sort((left, right) => {
+              const updatedDiff = right.updatedAt.getTime() - left.updatedAt.getTime();
+              if (updatedDiff !== 0) {
+                return updatedDiff;
+              }
+
+              return right.id - left.id;
+            })[0];
+
+          return match ? cloneTicket(match) : null;
+        },
+      };
+    },
+  };
+
+  return repository;
+}
+
+function createMessageRepository() {
+  const messages: MessageRecord[] = [];
+  let messageId = 0;
+
+  const cloneMessage = (message: MessageRecord): MessageRecord => ({
+    ...message,
+    ticket: {
+      ...message.ticket,
+      createdAt: new Date(message.ticket.createdAt),
+      updatedAt: new Date(message.ticket.updatedAt),
+    },
+    createdAt: new Date(message.createdAt),
+  });
+
+  return {
+    async find({
+      where,
+    }: {
+      where: {
+        ticket: {
+          id: number;
+        };
+      };
+    }) {
+      return messages
+        .filter((message) => message.ticket.id === where.ticket.id)
+        .sort((left, right) => {
+          const createdDiff = left.createdAt.getTime() - right.createdAt.getTime();
+          if (createdDiff !== 0) {
+            return createdDiff;
+          }
+
+          return left.id - right.id;
+        })
+        .map(cloneMessage);
+    },
+    async save(value: Partial<MessageRecord>) {
+      const nextMessage: MessageRecord = {
+        id: ++messageId,
+        ticket: value.ticket as TicketRecord,
+        senderType: value.senderType ?? 'user',
+        lineUserId: value.lineUserId ?? null,
+        message: value.message ?? '',
+        createdAt: new Date(),
+      };
+      messages.push(nextMessage);
+      return cloneMessage(nextMessage);
+    },
+  };
+}
+
+describe('HandoffService', () => {
+  it('keeps the same open ticket thread when user replies in LINE after admin replies', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+
+    const ticket = await service.createTicket({
+      displayName: 'Beermn',
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Test',
+      sourceType: 'liff_utou',
+    });
+
+    await service.addAdminReply(ticket.id, 'Hello Beermn,\n\nI am the admin.');
+    await service.receiveUserLineMessage({
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Ho',
+      sourceType: 'line_webhook',
+    });
+
+    const messages = await service.listTicketMessages(ticket.id);
+    const refreshedTicket = await service.getTicketById(ticket.id);
+
+    expect(messages.map((message) => [message.senderType, message.message])).toEqual([
+      ['user', 'Test'],
+      ['admin', 'Hello Beermn,\n\nI am the admin.'],
+      ['user', 'Ho'],
+    ]);
+    expect(refreshedTicket.status).toBe('in_progress');
+    expect(refreshedTicket.message).toBe('Ho');
+  });
+
+  it('does not append LINE replies when there is no active open ticket for that user', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+
+    const result = await service.receiveUserLineMessage({
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Ho',
+      sourceType: 'line_webhook',
+    });
+
+    expect(result).toBeNull();
+  });
+});

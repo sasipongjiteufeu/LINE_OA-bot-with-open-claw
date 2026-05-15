@@ -8,6 +8,7 @@ import HandoffPage from './components/HandoffPage'
 import HandoffIntakePage from './components/HandoffIntakePage'
 import PageHeader from './components/PageHeader'
 import SatisfactionPage from './components/SatisfactionPage'
+import SatisfactionVotePage from './components/SatisfactionVotePage'
 import SettingsPage from './components/SettingsPage'
 import SidebarNav from './components/SidebarNav'
 import ToastChip from './components/ToastChip'
@@ -66,6 +67,15 @@ function getStandaloneView() {
     return 'handoff-intake'
   }
 
+  if (
+    view === 'satisfaction-vote' ||
+    view === 'satisfaction' ||
+    hash === 'satisfaction-vote' ||
+    hash === 'satisfaction'
+  ) {
+    return 'satisfaction-vote'
+  }
+
   if (LIFF_ID && (hasLiffLaunchParams(searchParams) || isLikelyLineClient())) {
     return 'handoff-intake'
   }
@@ -110,6 +120,15 @@ function App() {
     return (
       <>
         <HandoffIntakePage onToast={setToastMessage} />
+        <ToastChip message={toastMessage} />
+      </>
+    )
+  }
+
+  if (standaloneView === 'satisfaction-vote') {
+    return (
+      <>
+        <SatisfactionVotePage onToast={setToastMessage} />
         <ToastChip message={toastMessage} />
       </>
     )
