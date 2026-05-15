@@ -2,7 +2,7 @@ export const navItems = [
   { key: 'documents', label: 'Documents' },
   { key: 'faq', label: 'FAQ / Q&A' },
   { key: 'handoff', label: 'Handoff Inbox' },
-  { key: 'satisfaction', label: 'Satisfaction' },
+  { key: 'satisfaction', label: 'Dashboard' },
   { key: 'analytics', label: 'Analytics' },
   { key: 'bothook', label: 'Bot Hook' },
   { key: 'users', label: 'Users & Roles' },
@@ -25,7 +25,7 @@ export const pageMeta = {
     description: 'คำถามที่บอทยังตอบไม่ได้และต้องส่งต่อให้เจ้าหน้าที่',
   },
   satisfaction: {
-    title: 'Satisfaction Report',
+    title: 'Dashboard',
     description: 'สรุปผลตอบรับของผู้ใช้งานจากคะแนนและรีแอ็กชัน',
   },
   analytics: {

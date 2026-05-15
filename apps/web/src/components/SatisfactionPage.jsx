@@ -60,6 +60,10 @@ function SatisfactionPage() {
   const [errorMessage, setErrorMessage] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [dateFilters, setDateFilters] = useState({
+    from: '',
+    to: '',
+  })
 
   const voteUrl = useMemo(() => {
     if (typeof window === 'undefined') {
@@ -69,7 +73,22 @@ function SatisfactionPage() {
     return `${window.location.origin}${window.location.pathname}?view=satisfaction-vote`
   }, [])
 
-  async function loadReport({ silent = false } = {}) {
+  function getReportPath(filters = dateFilters) {
+    const searchParams = new URLSearchParams()
+
+    if (filters.from) {
+      searchParams.set('from', filters.from)
+    }
+
+    if (filters.to) {
+      searchParams.set('to', filters.to)
+    }
+
+    const query = searchParams.toString()
+    return query ? `/satisfaction/report?${query}` : '/satisfaction/report'
+  }
+
+  async function loadReport({ silent = false, filters = dateFilters } = {}) {
     if (!silent) {
       setIsLoading(true)
     } else {
@@ -77,7 +96,7 @@ function SatisfactionPage() {
     }
 
     try {
-      const nextReport = await satisfactionRequest('/satisfaction/report')
+      const nextReport = await satisfactionRequest(getReportPath(filters))
       setReport(nextReport)
       setErrorMessage('')
     } catch (error) {
@@ -93,7 +112,7 @@ function SatisfactionPage() {
 
     async function loadInitialReport() {
       try {
-        const nextReport = await satisfactionRequest('/satisfaction/report')
+        const nextReport = await satisfactionRequest(getReportPath())
 
         if (!isMounted) {
           return
@@ -120,23 +139,45 @@ function SatisfactionPage() {
   }, [])
 
   const total = report?.total || 0
+  const ticketCount = report?.ticketCount || 0
+  const senderIdCount = report?.senderIdCount || 0
   const positive = report?.positive || 0
-  const negative = report?.negative || 0
   const averageRating = report?.averageRating || 0
   const distribution = report?.distribution || {}
   const recentFeedback = Array.isArray(report?.recentFeedback) ? report.recentFeedback : []
   const positivePercent = total ? ((positive / total) * 100).toFixed(1) : '0.0'
-  const negativePercent = total ? ((negative / total) * 100).toFixed(1) : '0.0'
   const feedbackMetrics = [
-    { label: 'Total feedback', value: total.toLocaleString(), detail: 'All public link votes' },
-    { label: 'Positive', value: positive.toLocaleString(), detail: `${positivePercent}% rated 4-5` },
-    { label: 'Negative', value: negative.toLocaleString(), detail: `${negativePercent}% rated 1-2` },
+    { label: 'Votes Sent', value: total.toLocaleString(), detail: 'Total satisfaction submissions' },
+    { label: 'Tickets', value: ticketCount.toLocaleString(), detail: 'Unique ticket/reference IDs' },
+    { label: 'IDs Sent', value: senderIdCount.toLocaleString(), detail: 'Unique IDs from vote links' },
     {
       label: 'Avg rating',
       value: averageRating ? averageRating.toFixed(2) : '0.00',
-      detail: 'out of 5',
+      detail: `${positivePercent}% rated 4-5`,
     },
   ]
+
+  function handleDateChange(field, value) {
+    setDateFilters((current) => ({
+      ...current,
+      [field]: value,
+    }))
+  }
+
+  function handleApplyFilters(event) {
+    event.preventDefault()
+    loadReport({ filters: dateFilters })
+  }
+
+  function handleClearFilters() {
+    const emptyFilters = {
+      from: '',
+      to: '',
+    }
+
+    setDateFilters(emptyFilters)
+    loadReport({ filters: emptyFilters })
+  }
 
   async function handleCopyVoteUrl() {
     try {
@@ -179,6 +220,51 @@ function SatisfactionPage() {
           </div>
         </div>
       </div>
+
+      <form className="page-panel p-4" onSubmit={handleApplyFilters}>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+              From
+            </label>
+            <input
+              type="date"
+              value={dateFilters.from}
+              onChange={(event) => handleDateChange('from', event.target.value)}
+              className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+              To
+            </label>
+            <input
+              type="date"
+              value={dateFilters.to}
+              onChange={(event) => handleDateChange('to', event.target.value)}
+              className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
+            />
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+            >
+              Apply
+            </button>
+            <button
+              type="button"
+              onClick={handleClearFilters}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      </form>
 
       {errorMessage ? (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
@@ -228,7 +314,7 @@ function SatisfactionPage() {
                 <tr>
                   <th className="px-3 py-2 text-left">Time</th>
                   <th className="px-3 py-2 text-left">Score</th>
-                  <th className="px-3 py-2 text-left">Reference</th>
+                  <th className="px-3 py-2 text-left">Ticket / ID</th>
                   <th className="px-3 py-2 text-left">Comment</th>
                 </tr>
               </thead>
