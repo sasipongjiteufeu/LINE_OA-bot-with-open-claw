@@ -15,7 +15,7 @@ function AnalyticsPage() {
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <div className="page-panel p-5 xl:col-span-2">
-          <div className="font-semibold text-slate-900">Top keywords</div>
+          <div className="font-semibold text-slate-900">คีย์เวิร์ดยอดนิยม</div>
           <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
             <KeywordCard label="ขอเอกสารไปราชการ" value="468" />
             <KeywordCard label="เบิกค่าเดินทาง" value="391" />
@@ -25,18 +25,18 @@ function AnalyticsPage() {
         </div>
 
         <div className="page-panel p-5">
-          <div className="font-semibold text-slate-900">FAQ performance</div>
+          <div className="font-semibold text-slate-900">ประสิทธิภาพ FAQ</div>
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
             <div className="flex items-center justify-between">
-              <span>Resolved by FAQ</span>
+              <span>ตอบสำเร็จด้วย FAQ</span>
               <span className="font-semibold">61%</span>
             </div>
             <div className="mt-3 flex items-center justify-between">
-              <span>Escalated to staff</span>
+              <span>ส่งต่อให้เจ้าหน้าที่</span>
               <span className="font-semibold">14%</span>
             </div>
             <div className="mt-3 flex items-center justify-between">
-              <span>Fallback answer used</span>
+              <span>ใช้คำตอบ fallback</span>
               <span className="font-semibold">25%</span>
             </div>
           </div>

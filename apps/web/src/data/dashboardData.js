@@ -1,47 +1,47 @@
 export const navItems = [
-  { key: 'documents', label: 'Documents' },
-  { key: 'faq', label: 'FAQ / Q&A' },
-  { key: 'handoff', label: 'Handoff Inbox' },
-  { key: 'satisfaction', label: 'Dashboard' },
-  { key: 'analytics', label: 'Analytics' },
-  { key: 'bothook', label: 'Bot Hook' },
-  { key: 'users', label: 'Users & Roles' },
-  { key: 'settings', label: 'Settings' },
+  { key: 'documents', label: 'เอกสาร' },
+  { key: 'faq', label: 'คำถามที่พบบ่อย' },
+  { key: 'handoff', label: 'กล่องข้อความส่งต่อ' },
+  { key: 'satisfaction', label: 'แดชบอร์ด' },
+  { key: 'analytics', label: 'รายงานวิเคราะห์' },
+  { key: 'bothook', label: 'บอทฮุก' },
+  { key: 'users', label: 'ผู้ใช้และสิทธิ์' },
+  { key: 'settings', label: 'ตั้งค่า' },
 ]
 
 export const pageMeta = {
   documents: {
-    title: 'Documents',
-    description: 'อัปโหลดและจัดการเอกสารสำหรับให้บอทค้นหาและตอบกลับได้แม่นขึ้น',
-    action: 'Upload',
+    title: 'เอกสาร',
+    description: 'อัปโหลดและจัดการเอกสารสำหรับให้บอทค้นหาและตอบกลับได้แม่นยำขึ้น',
+    action: 'อัปโหลด',
   },
   faq: {
-    title: 'FAQ / Q&A',
+    title: 'คำถามที่พบบ่อย',
     description: 'กำหนดคีย์เวิร์ดและคำตอบสั้นสำหรับคำถามที่พบบ่อย',
-    action: 'New FAQ',
+    action: 'เพิ่มคำถาม',
   },
   handoff: {
-    title: 'Handoff Inbox',
+    title: 'กล่องข้อความส่งต่อ',
     description: 'คำถามที่บอทยังตอบไม่ได้และต้องส่งต่อให้เจ้าหน้าที่',
   },
   satisfaction: {
-    title: 'Dashboard',
+    title: 'แดชบอร์ด',
     description: 'สรุปผลตอบรับของผู้ใช้งานจากคะแนนและรีแอ็กชัน',
   },
   analytics: {
-    title: 'Analytics',
+    title: 'รายงานวิเคราะห์',
     description: 'มุมมองภาพรวมของการใช้งานบอทแบบ MVP',
   },
   bothook: {
-    title: 'Bot Hook',
-    description: 'ตั้งค่าการเชื่อมต่อ LINE API และทดสอบคำค้น',
+    title: 'บอทฮุก',
+    description: 'ตั้งค่าการเชื่อมต่อ LINE API และทดสอบการส่งข้อความ',
   },
   users: {
-    title: 'Users & Roles',
+    title: 'ผู้ใช้และสิทธิ์',
     description: 'กำหนดสิทธิ์เข้าถึงสำหรับทีมแอดมินและผู้แก้ไขข้อมูล',
   },
   settings: {
-    title: 'Settings',
+    title: 'ตั้งค่า',
     description: 'ตั้งค่า fallback, logging และค่าพื้นฐานของระบบ',
   },
 }
@@ -52,7 +52,7 @@ export const documents = [
     category: 'ไปราชการ',
     tag: 'แบบฟอร์ม',
     updated: '2026-02-24',
-    status: 'Published',
+    status: 'เผยแพร่',
     tone: 'emerald',
   },
   {
@@ -60,7 +60,7 @@ export const documents = [
     category: 'การเงิน',
     tag: 'ระเบียบ',
     updated: '2026-02-22',
-    status: 'Draft',
+    status: 'ฉบับร่าง',
     tone: 'amber',
   },
 ]
@@ -68,16 +68,16 @@ export const documents = [
 export const faqs = [
   {
     question: 'ขอเอกสารไปราชการ',
-    answer: 'ดาวน์โหลดแบบฟอร์มได้ที่ลิงก์ด้านล่าง',
+    answer: 'ดาวน์โหลดแบบฟอร์มได้จากลิงก์เอกสารที่แนบไว้',
     linkedDocument: 'แบบฟอร์มขอไปราชการ',
-    status: 'Published',
+    status: 'เผยแพร่',
     tone: 'emerald',
   },
   {
     question: 'เบิกค่าเดินทางยังไง',
-    answer: 'โปรดตรวจสอบระเบียบและเอกสารประกอบ',
+    answer: 'โปรดตรวจสอบระเบียบและเอกสารประกอบก่อนยื่นคำขอ',
     linkedDocument: 'ระเบียบการเบิกค่าเดินทาง',
-    status: 'Draft',
+    status: 'ฉบับร่าง',
     tone: 'amber',
   },
 ]
@@ -87,41 +87,41 @@ export const tickets = [
     user: 'U0xx...12',
     question: 'ขอเอกสารแต่งตั้งกรรมการสอบ',
     time: '10:12',
-    status: 'Unanswered',
+    status: 'ยังไม่ตอบ',
     tone: 'rose',
   },
   {
     user: 'U0aa...77',
     question: 'เบิกค่าเดินทางต้องใช้เอกสารอะไรบ้าง',
     time: '09:40',
-    status: 'In progress',
+    status: 'กำลังดำเนินการ',
     tone: 'amber',
   },
   {
     user: 'U0bb...33',
     question: 'ขอแบบฟอร์มไปราชการ',
     time: 'เมื่อวาน',
-    status: 'Resolved',
+    status: 'แก้ไขแล้ว',
     tone: 'emerald',
   },
 ]
 
 export const metrics = [
-  { label: 'DAU', value: '512' },
-  { label: 'Messages', value: '3,902' },
-  { label: 'FAQ hit', value: '61%' },
-  { label: 'Avg RT', value: '820ms' },
+  { label: 'ผู้ใช้รายวัน', value: '512' },
+  { label: 'ข้อความ', value: '3,902' },
+  { label: 'ตอบจาก FAQ', value: '61%' },
+  { label: 'เวลาตอบเฉลี่ย', value: '820ms' },
 ]
 
 export const feedbackMetrics = [
-  { label: 'Total feedback', value: '1,240', detail: 'ทั้งหมดในช่วงเวลาที่เลือก' },
-  { label: 'Positive', value: '1,020', detail: '82.3%' },
-  { label: 'Negative', value: '220', detail: '17.7%' },
-  { label: 'Avg rating', value: '4.3', detail: 'out of 5' },
+  { label: 'ผลตอบรับทั้งหมด', value: '1,240', detail: 'ทั้งหมดในช่วงเวลาที่เลือก' },
+  { label: 'เชิงบวก', value: '1,020', detail: '82.3%' },
+  { label: 'เชิงลบ', value: '220', detail: '17.7%' },
+  { label: 'คะแนนเฉลี่ย', value: '4.3', detail: 'จาก 5' },
 ]
 
 export const recentFeedback = [
-  { time: '10:15', user: 'U0xx...12', score: '👎', context: 'ค้นหาเอกสารไม่พบ' },
-  { time: '09:58', user: 'U0aa...77', score: '👍', context: 'ตอบจาก FAQ' },
-  { time: 'เมื่อวาน', user: 'U0bb...33', score: '4 ⭐', context: 'ส่งลิงก์เอกสาร' },
+  { time: '10:15', user: 'U0xx...12', score: 'ไม่พอใจ', context: 'ค้นหาเอกสารไม่พบ' },
+  { time: '09:58', user: 'U0aa...77', score: 'พอใจ', context: 'ตอบจาก FAQ' },
+  { time: 'เมื่อวาน', user: 'U0bb...33', score: '4 ดาว', context: 'ส่งลิงก์เอกสาร' },
 ]

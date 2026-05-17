@@ -23,7 +23,7 @@ async function apiRequest(path, { method = 'GET', body } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {
-    throw new Error(`Cannot reach API at ${API_BASE_URL}.`)
+    throw new Error(`ไม่สามารถเชื่อมต่อ API ที่ ${API_BASE_URL}`)
   }
 
   const raw = await response.text()
@@ -41,7 +41,7 @@ async function apiRequest(path, { method = 'GET', body } = {}) {
     const errorText = Array.isArray(data?.message)
       ? data.message.join(', ')
       : data?.message || (typeof data === 'string' ? data : '')
-    throw new Error(errorText || `Request failed with status ${response.status}.`)
+    throw new Error(errorText || `คำขอล้มเหลวด้วยสถานะ ${response.status}`)
   }
 
   return data
@@ -49,7 +49,7 @@ async function apiRequest(path, { method = 'GET', body } = {}) {
 
 function formatDateTime(value) {
   if (!value) {
-    return 'Not saved yet'
+    return 'ยังไม่ได้บันทึก'
   }
 
   try {
@@ -69,10 +69,16 @@ async function fetchRecentRecipients() {
 
 function formatSourceType(value) {
   if (!value) {
-    return 'Unknown'
+    return 'ไม่ทราบ'
   }
 
-  return value.charAt(0).toUpperCase() + value.slice(1)
+  const sourceLabels = {
+    user: 'ผู้ใช้',
+    group: 'กลุ่ม',
+    room: 'ห้องแชต',
+  }
+
+  return sourceLabels[value] || value
 }
 
 function BotHookPage({ onToast = () => {} }) {
@@ -82,7 +88,7 @@ function BotHookPage({ onToast = () => {} }) {
   })
   const [testForm, setTestForm] = useState({
     to: '',
-    message: 'LINE OA test from Bot Hook',
+    message: 'ทดสอบส่งข้อความจาก LINE OA',
   })
   const [message, setMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
@@ -172,7 +178,7 @@ function BotHookPage({ onToast = () => {} }) {
     const channelSecret = form.channelSecret.trim()
 
     if (!channelId || !channelSecret) {
-      setErrorMessage('Please enter both Channel ID and Channel Secret.')
+      setErrorMessage('กรุณากรอกทั้ง Channel ID และ Channel Secret')
       setMessage('')
       return
     }
@@ -195,8 +201,8 @@ function BotHookPage({ onToast = () => {} }) {
         channelId: config.channelId || '',
         channelSecret: config.channelSecret || '',
       })
-      setMessage('LINE channel settings saved to database.')
-      onToast('LINE config saved')
+      setMessage('บันทึกการตั้งค่า LINE channel ลงฐานข้อมูลแล้ว')
+      onToast('บันทึกการตั้งค่า LINE แล้ว')
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -211,7 +217,7 @@ function BotHookPage({ onToast = () => {} }) {
     const testMessage = testForm.message.trim()
 
     if (!to || !testMessage) {
-      setErrorMessage('Please enter both the recipient ID and test message.')
+      setErrorMessage('กรุณากรอกทั้ง Recipient ID และข้อความทดสอบ')
       setMessage('')
       return
     }
@@ -233,8 +239,8 @@ function BotHookPage({ onToast = () => {} }) {
       })
 
       setLastSendResult(result)
-      setMessage(`Sent test message to ${result.to}.`)
-      onToast('Test message sent')
+      setMessage(`ส่งข้อความทดสอบไปที่ ${result.to} แล้ว`)
+      onToast('ส่งข้อความทดสอบแล้ว')
     } catch (error) {
       setLastSendResult(null)
       setErrorMessage(error.message)
@@ -263,10 +269,10 @@ function BotHookPage({ onToast = () => {} }) {
 
       await navigator.clipboard.writeText(recipientId)
       setErrorMessage('')
-      setMessage(`Copied recipient ID ${recipientId}.`)
-      onToast('Recipient ID copied')
+      setMessage(`คัดลอก recipient ID ${recipientId} แล้ว`)
+      onToast('คัดลอก recipient ID แล้ว')
     } catch {
-      setErrorMessage('Cannot copy the recipient ID to the clipboard.')
+      setErrorMessage('ไม่สามารถคัดลอก recipient ID ไปยังคลิปบอร์ดได้')
     }
   }
 
@@ -276,8 +282,8 @@ function BotHookPage({ onToast = () => {} }) {
       to: recipientId,
     }))
     setErrorMessage('')
-    setMessage(`Loaded recipient ID ${recipientId} into the test form.`)
-    onToast('Recipient ID loaded')
+    setMessage(`ใส่ recipient ID ${recipientId} ในฟอร์มทดสอบแล้ว`)
+    onToast('ใส่ recipient ID แล้ว')
   }
 
   return (
@@ -286,14 +292,13 @@ function BotHookPage({ onToast = () => {} }) {
         <form className="page-panel p-5" onSubmit={handleSubmit}>
           <div className="flex items-start justify-between gap-4">
             <div>
-              <div className="font-semibold text-slate-900">LINE Channel Settings</div>
+              <div className="font-semibold text-slate-900">การตั้งค่า LINE Channel</div>
               <div className="mt-1 text-sm text-slate-500">
-                Save your channel credentials to MySQL through the Nest API, then use the manual
-                test form below to push a text message from LINE OA.
+                บันทึกข้อมูล channel ผ่าน Nest API ไปยัง MySQL แล้วใช้ฟอร์มด้านล่างเพื่อทดสอบส่งข้อความจาก LINE OA
               </div>
             </div>
             <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-              {isLoadingConfig ? 'Syncing' : 'Ready'}
+              {isLoadingConfig ? 'กำลังซิงก์' : 'พร้อมใช้งาน'}
             </div>
           </div>
 
@@ -331,32 +336,30 @@ function BotHookPage({ onToast = () => {} }) {
                     }))
                   }
                   className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
-                  placeholder="Enter LINE channel secret"
+                  placeholder="กรอก LINE channel secret"
                 />
                 <button
                   type="button"
                   onClick={() => setShowSecret((value) => !value)}
                   className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
                 >
-                  {showSecret ? 'Hide' : 'Show'}
+                  {showSecret ? 'ซ่อน' : 'แสดง'}
                 </button>
               </div>
             </div>
           </div>
 
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-            Manual test send will use the Channel ID and Channel Secret currently entered here to
-            issue a fresh token when both are available. If either field is missing, the API falls
-            back to `LINE_CHANNEL_ACCESS_TOKEN` on the server.
+            การส่งทดสอบจะใช้ Channel ID และ Channel Secret ที่กรอกไว้เพื่อออก token ใหม่ หากกรอกไม่ครบ API จะใช้ `LINE_CHANNEL_ACCESS_TOKEN` บนเซิร์ฟเวอร์แทน
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
               <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-                Backend Secret
+                Secret ฝั่ง Backend
               </div>
               <div className="mt-2 text-sm font-semibold text-slate-900">
-                {remoteConfig.hasChannelSecret ? 'Saved' : 'Missing'}
+                {remoteConfig.hasChannelSecret ? 'บันทึกแล้ว' : 'ยังไม่มี'}
               </div>
             </div>
 
@@ -365,13 +368,13 @@ function BotHookPage({ onToast = () => {} }) {
                 Access Token
               </div>
               <div className="mt-2 text-sm font-semibold text-slate-900">
-                {remoteConfig.hasAccessToken ? 'Env Ready' : 'Issue On Send'}
+                {remoteConfig.hasAccessToken ? 'พร้อมจาก Env' : 'ออกตอนส่ง'}
               </div>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
               <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-                Last Sync
+                ซิงก์ล่าสุด
               </div>
               <div className="mt-2 text-sm font-semibold text-slate-900">
                 {formatDateTime(remoteConfig.updatedAt)}
@@ -385,26 +388,25 @@ function BotHookPage({ onToast = () => {} }) {
               disabled={isSavingConfig}
               className="rounded-2xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
             >
-              {isSavingConfig ? 'Saving...' : 'Save Settings'}
+              {isSavingConfig ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่า'}
             </button>
           </div>
         </form>
 
         <div className="page-panel p-5">
-          <div className="font-semibold text-slate-900">How To Test</div>
+          <div className="font-semibold text-slate-900">วิธีทดสอบ</div>
           <div className="mt-3 space-y-3 text-sm text-slate-600">
-            <p>1. Save the Channel ID and Channel Secret once, or keep them filled in on this page.</p>
-            <p>2. Use a real LINE user ID, group ID, or room ID in the manual test form.</p>
-            <p>3. Send a text message and confirm it appears in your LINE OA chat.</p>
+            <p>1. บันทึก Channel ID และ Channel Secret หนึ่งครั้ง หรือกรอกไว้ในหน้านี้</p>
+            <p>2. ใช้ LINE user ID, group ID หรือ room ID จริงในฟอร์มทดสอบ</p>
+            <p>3. ส่งข้อความและตรวจสอบว่าแสดงในแชต LINE OA</p>
           </div>
 
           <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            LINE push messages only work for users or groups that have already interacted with the
-            OA and where your channel has permission to send messages.
+            LINE push message ใช้ได้กับผู้ใช้หรือกลุ่มที่เคยโต้ตอบกับ OA แล้ว และ channel ต้องมีสิทธิ์ส่งข้อความ
           </div>
 
           <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-            API target: <span className="font-semibold">{API_BASE_URL}</span>
+            API ปลายทาง: <span className="font-semibold">{API_BASE_URL}</span>
           </div>
         </div>
       </div>
@@ -412,11 +414,11 @@ function BotHookPage({ onToast = () => {} }) {
       <div className="page-panel p-5 max-w-4xl">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="font-semibold text-slate-900">Recent Webhook Recipients</div>
+            <div className="font-semibold text-slate-900">ผู้รับล่าสุดจาก Webhook</div>
             <div className="mt-1 text-sm text-slate-500">
-              Point your public LINE webhook URL to
+              ตั้งค่า LINE webhook URL สาธารณะไปที่
               <span className="font-semibold text-slate-700"> {API_BASE_URL}/line/webhook </span>
-              and send a message to your OA to capture recipient IDs here.
+              แล้วส่งข้อความเข้า OA เพื่อเก็บ recipient ID ที่นี่
             </div>
           </div>
 
@@ -426,13 +428,12 @@ function BotHookPage({ onToast = () => {} }) {
             disabled={isLoadingRecipients}
             className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
           >
-            {isLoadingRecipients ? 'Refreshing...' : 'Refresh'}
+            {isLoadingRecipients ? 'กำลังรีเฟรช...' : 'รีเฟรช'}
           </button>
         </div>
 
         <div className="mt-4 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
-          LINE requires a public HTTPS endpoint for webhooks. If you are testing locally, expose
-          your API with a tunnel and keep the path as <span className="font-semibold">/line/webhook</span>.
+          LINE ต้องใช้ endpoint HTTPS สาธารณะสำหรับ webhook หากทดสอบในเครื่อง ให้เปิด API ผ่าน tunnel และใช้ path เป็น <span className="font-semibold">/line/webhook</span>
         </div>
 
         {webhookRecipients.length ? (
@@ -464,14 +465,14 @@ function BotHookPage({ onToast = () => {} }) {
                     onClick={() => handleUseRecipient(recipient.recipientId)}
                     className="rounded-2xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
                   >
-                    Use This ID
+                    ใช้ ID นี้
                   </button>
                   <button
                     type="button"
                     onClick={() => handleCopyRecipient(recipient.recipientId)}
                     className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
                   >
-                    Copy ID
+                    คัดลอก ID
                   </button>
                 </div>
               </div>
@@ -480,8 +481,8 @@ function BotHookPage({ onToast = () => {} }) {
         ) : (
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
             {isLoadingRecipients
-              ? 'Loading recent webhook recipients...'
-              : 'No webhook recipients captured yet. Send a message to the OA after the webhook URL is set.'}
+              ? 'กำลังโหลดผู้รับล่าสุดจาก webhook...'
+              : 'ยังไม่มี recipient จาก webhook หลังตั้งค่า webhook URL แล้ว ให้ลองส่งข้อความเข้า OA'}
           </div>
         )}
       </div>
@@ -489,13 +490,13 @@ function BotHookPage({ onToast = () => {} }) {
       <form className="page-panel p-5 max-w-4xl" onSubmit={handleSendTest}>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="font-semibold text-slate-900">Manual Test Send</div>
+            <div className="font-semibold text-slate-900">ส่งข้อความทดสอบด้วยตนเอง</div>
             <div className="mt-1 text-sm text-slate-500">
-              Send a plain text message from Bot Hook to verify your LINE OA connection end to end.
+              ส่งข้อความจาก Bot Hook เพื่อตรวจสอบการเชื่อมต่อ LINE OA ตั้งแต่ต้นจนจบ
             </div>
           </div>
           <div className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700">
-            Push Message
+            ข้อความ Push
           </div>
         </div>
 
@@ -517,13 +518,13 @@ function BotHookPage({ onToast = () => {} }) {
               placeholder="Uxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
             />
             <div className="mt-2 text-xs text-slate-500">
-              Use a LINE user ID, group ID, or room ID that your OA can message.
+              ใช้ LINE user ID, group ID หรือ room ID ที่ OA ของคุณส่งข้อความหาได้
             </div>
           </div>
 
           <div>
             <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-              Test Message
+              ข้อความทดสอบ
             </label>
             <textarea
               rows="5"
@@ -535,7 +536,7 @@ function BotHookPage({ onToast = () => {} }) {
                 }))
               }
               className="mt-2 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
-              placeholder="Type a message to send from LINE OA"
+              placeholder="พิมพ์ข้อความที่จะส่งจาก LINE OA"
             />
           </div>
         </div>
@@ -546,7 +547,7 @@ function BotHookPage({ onToast = () => {} }) {
             disabled={isSendingTest}
             className="rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-emerald-300"
           >
-            {isSendingTest ? 'Sending...' : 'Send Test Message'}
+            {isSendingTest ? 'กำลังส่ง...' : 'ส่งข้อความทดสอบ'}
           </button>
         </div>
 
@@ -566,7 +567,7 @@ function BotHookPage({ onToast = () => {} }) {
           <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
               <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-                Last Recipient
+                ผู้รับล่าสุด
               </div>
               <div className="mt-2 break-all text-sm font-semibold text-slate-900">
                 {lastSendResult.to}
@@ -575,7 +576,7 @@ function BotHookPage({ onToast = () => {} }) {
 
             <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
               <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-                Token Source
+                แหล่งที่มาของ Token
               </div>
               <div className="mt-2 text-sm font-semibold text-slate-900">
                 {lastSendResult.accessTokenSource}
@@ -584,7 +585,7 @@ function BotHookPage({ onToast = () => {} }) {
 
             <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
               <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-                Sent At
+                ส่งเมื่อ
               </div>
               <div className="mt-2 text-sm font-semibold text-slate-900">
                 {formatDateTime(lastSendResult.sentAt)}

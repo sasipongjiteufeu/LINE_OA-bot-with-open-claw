@@ -27,7 +27,7 @@ async function handoffRequest(path, { method = 'GET', body } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {
-    throw new Error(`Cannot reach API at ${API_BASE_URL}.`)
+    throw new Error(`ไม่สามารถเชื่อมต่อ API ที่ ${API_BASE_URL}`)
   }
 
   const raw = await response.text()
@@ -45,7 +45,7 @@ async function handoffRequest(path, { method = 'GET', body } = {}) {
     const errorText = Array.isArray(data?.message)
       ? data.message.join(', ')
       : data?.message || (typeof data === 'string' ? data : '')
-    throw new Error(errorText || `API ${path} returned status ${response.status}.`)
+    throw new Error(errorText || `API ${path} ส่งสถานะ ${response.status}`)
   }
 
   return data
@@ -53,7 +53,7 @@ async function handoffRequest(path, { method = 'GET', body } = {}) {
 
 function loadLiffSdk() {
   if (typeof window === 'undefined') {
-    return Promise.reject(new Error('LIFF can only load in a browser.'))
+    return Promise.reject(new Error('LIFF โหลดได้เฉพาะในเบราว์เซอร์'))
   }
 
   if (window.liff) {
@@ -68,7 +68,7 @@ function loadLiffSdk() {
         existingScript.addEventListener('load', () => resolve(window.liff), { once: true })
         existingScript.addEventListener(
           'error',
-          () => reject(new Error('Cannot load the LIFF SDK.')),
+          () => reject(new Error('ไม่สามารถโหลด LIFF SDK ได้')),
           { once: true },
         )
         return
@@ -79,7 +79,7 @@ function loadLiffSdk() {
       script.async = true
       script.dataset.liffSdk = 'true'
       script.onload = () => resolve(window.liff)
-      script.onerror = () => reject(new Error('Cannot load the LIFF SDK.'))
+      script.onerror = () => reject(new Error('ไม่สามารถโหลด LIFF SDK ได้'))
       document.head.appendChild(script)
     })
   }
@@ -119,7 +119,7 @@ function readProfileFromContext(context) {
 
 function getLiffErrorMessage(error) {
   const code = error?.code ? `${error.code}: ` : ''
-  const message = error instanceof Error ? error.message : String(error || 'Unknown LIFF error')
+  const message = error instanceof Error ? error.message : String(error || 'ข้อผิดพลาด LIFF ที่ไม่ทราบสาเหตุ')
 
   return `${code}${message}`
 }
@@ -134,8 +134,8 @@ function HandoffIntakePage({ onToast = () => {} }) {
   })
   const [statusNote, setStatusNote] = useState(
     LIFF_ID
-      ? 'Connecting to LIFF and loading the LINE profile...'
-      : 'VITE_LIFF_ID is not set. Automatic LINE profile loading is required.',
+      ? 'กำลังเชื่อมต่อ LIFF และโหลดโปรไฟล์ LINE...'
+      : 'ยังไม่ได้ตั้งค่า VITE_LIFF_ID จำเป็นต้องโหลดโปรไฟล์ LINE อัตโนมัติ',
   )
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
@@ -202,15 +202,15 @@ function HandoffIntakePage({ onToast = () => {} }) {
         setCanCloseWindow(isInClient)
         setStatusNote(
           nextForm.lineUserId
-            ? 'Connected to LIFF. Your LINE profile was loaded automatically.'
-            : 'LIFF loaded, but no LINE profile was available. Please open this link from LINE.',
+            ? 'เชื่อมต่อ LIFF แล้ว ระบบโหลดโปรไฟล์ LINE อัตโนมัติสำเร็จ'
+            : 'โหลด LIFF แล้ว แต่ไม่พบโปรไฟล์ LINE กรุณาเปิดลิงก์นี้จาก LINE',
         )
       } catch (error) {
         if (!isMounted) {
           return
         }
 
-        setStatusNote('LIFF is unavailable right now. Please open this link from LINE and try again.')
+        setStatusNote('LIFF ยังไม่พร้อมใช้งาน กรุณาเปิดลิงก์นี้จาก LINE แล้วลองอีกครั้ง')
         setErrorMessage(getLiffErrorMessage(error))
       } finally {
         if (isMounted) {
@@ -228,10 +228,10 @@ function HandoffIntakePage({ onToast = () => {} }) {
 
   const submitLabel = useMemo(() => {
     if (isSubmitting) {
-      return 'Sending...'
+      return 'กำลังส่ง...'
     }
 
-    return 'Send To Admin'
+    return 'ส่งให้แอดมิน'
   }, [isSubmitting])
 
   function handleChange(field, value) {
@@ -245,13 +245,13 @@ function HandoffIntakePage({ onToast = () => {} }) {
     event.preventDefault()
 
     if (!form.message.trim()) {
-      setErrorMessage('Please describe what happened before sending the handoff request.')
+      setErrorMessage('กรุณาอธิบายปัญหาก่อนส่งคำขอให้เจ้าหน้าที่')
       setSuccessMessage('')
       return
     }
 
     if (!form.lineUserId.trim()) {
-      setErrorMessage('LINE profile is required. Please open this handoff link from LINE.')
+      setErrorMessage('จำเป็นต้องมีโปรไฟล์ LINE กรุณาเปิดลิงก์นี้จาก LINE')
       setSuccessMessage('')
       return
     }
@@ -264,7 +264,7 @@ function HandoffIntakePage({ onToast = () => {} }) {
       const ticket = await handoffRequest('/handoff/tickets', {
         method: 'POST',
         body: {
-          displayName: form.displayName.trim() || 'LINE User',
+          displayName: form.displayName.trim() || 'ผู้ใช้ LINE',
           lineUserId: form.lineUserId.trim(),
           pictureUrl: form.pictureUrl.trim() || undefined,
           message: form.message.trim(),
@@ -276,8 +276,8 @@ function HandoffIntakePage({ onToast = () => {} }) {
         ...current,
         message: '',
       }))
-      setSuccessMessage(`Your request was sent to admin as ticket #${ticket.id}.`)
-      onToast('Handoff submitted')
+      setSuccessMessage(`ส่งคำขอให้แอดมินแล้ว เป็นทิกเก็ต #${ticket.id}`)
+      onToast('ส่งคำขอให้แอดมินแล้ว')
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -296,31 +296,30 @@ function HandoffIntakePage({ onToast = () => {} }) {
       <section className="mx-auto flex min-h-screen w-full max-w-3xl items-center px-4 py-8 sm:px-6">
         <div className="w-full rounded-[2rem] border border-slate-200 bg-white/95 p-5 shadow-[0_30px_80px_rgba(15,23,42,0.16)] sm:p-8">
           <div className="rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-sky-800">
-            LIFF Handoff
+            ส่งต่อผ่าน LIFF
           </div>
 
           <div className="mt-5">
-            <h1 className="text-3xl font-bold text-slate-950">Tell admin what happened</h1>
+            <h1 className="text-3xl font-bold text-slate-950">แจ้งปัญหาให้แอดมินทราบ</h1>
             <p className="mt-3 text-sm leading-6 text-slate-600">
-              This screen is designed for the LINE LIFF flow. It uses the full mobile width and
-              sends the user report straight into the admin handoff inbox.
+              หน้านี้ออกแบบสำหรับ LINE LIFF และจะส่งรายละเอียดปัญหาเข้าไปยังกล่องข้อความของแอดมินโดยตรง
             </p>
           </div>
 
           <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
-            {isInitializing ? 'Initializing LIFF...' : statusNote}
+            {isInitializing ? 'กำลังเริ่มต้น LIFF...' : statusNote}
           </div>
 
           <form className="mt-6 grid grid-cols-1 gap-4" onSubmit={handleSubmit}>
             <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                LINE Profile
+                โปรไฟล์ LINE
               </div>
               <div className="mt-3 flex items-center gap-3">
                 {form.pictureUrl ? (
                   <img
                     src={form.pictureUrl}
-                    alt={form.displayName || 'LINE profile'}
+                    alt={form.displayName || 'โปรไฟล์ LINE'}
                     className="h-12 w-12 rounded-full object-cover"
                   />
                 ) : (
@@ -330,10 +329,10 @@ function HandoffIntakePage({ onToast = () => {} }) {
                 )}
                 <div className="min-w-0">
                   <div className="truncate text-sm font-semibold text-slate-900">
-                    {form.displayName || 'Waiting for LINE profile'}
+                    {form.displayName || 'กำลังรอโปรไฟล์ LINE'}
                   </div>
                   <div className="mt-1 break-all text-xs text-slate-500">
-                    {form.lineUserId || 'User ID will load automatically from LIFF'}
+                    {form.lineUserId || 'User ID จะโหลดอัตโนมัติจาก LIFF'}
                   </div>
                 </div>
               </div>
@@ -341,14 +340,14 @@ function HandoffIntakePage({ onToast = () => {} }) {
 
             <div>
               <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                What Happened
+                รายละเอียดปัญหา
               </label>
               <textarea
                 rows="8"
                 value={form.message}
                 onChange={(event) => handleChange('message', event.target.value)}
                 className="mt-2 w-full rounded-[1.75rem] border border-slate-200 bg-white px-4 py-4 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
-                placeholder="Describe the problem, what the bot said, and what you expected instead."
+                placeholder="อธิบายปัญหา สิ่งที่บอทตอบ และสิ่งที่คุณคาดหวัง"
               />
             </div>
 
@@ -379,17 +378,17 @@ function HandoffIntakePage({ onToast = () => {} }) {
                   onClick={handleCloseWindow}
                   className="rounded-[1.2rem] border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
                 >
-                  Close LIFF
+                  ปิด LIFF
                 </button>
               ) : null}
             </div>
           </form>
 
           <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-5 text-slate-500">
-            API target: {API_BASE_URL}
+            API ปลายทาง: {API_BASE_URL}
             {LIFF_ID
               ? ` | LIFF ID: ${LIFF_ID}`
-              : ' | Add VITE_LIFF_ID to enable required LINE profile loading.'}
+              : ' | เพิ่ม VITE_LIFF_ID เพื่อเปิดการโหลดโปรไฟล์ LINE ที่จำเป็น'}
           </div>
         </div>
       </section>

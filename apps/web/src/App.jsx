@@ -144,7 +144,7 @@ function App() {
     }
 
     if (page?.action) {
-      setToastMessage(`Mock action: ${page.action}`)
+      setToastMessage(`การทำงานตัวอย่าง: ${page.action}`)
     }
   }
 
@@ -169,8 +169,8 @@ function App() {
     <div className="dashboard-shell">
       <aside className="dashboard-sidebar">
         <div>
-          <div className="text-lg font-bold text-slate-900">LINE Bot Backoffice</div>
-          <div className="mt-1 text-sm text-slate-500">Customer Project</div>
+          <div className="text-lg font-bold text-slate-900">ระบบจัดการ LINE Bot</div>
+          <div className="mt-1 text-sm text-slate-500">โปรเจกต์ลูกค้า</div>
         </div>
 
         <SidebarNav items={navItems} activePage={activePage} onChange={setActivePage} />

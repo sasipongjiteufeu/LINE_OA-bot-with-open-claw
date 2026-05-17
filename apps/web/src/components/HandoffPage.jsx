@@ -24,15 +24,23 @@ function getHandoffTone(status) {
 
 function formatStatus(status) {
   if (status === 'in_progress') {
-    return 'In Progress'
+    return 'กำลังดำเนินการ'
   }
 
-  return status ? status.charAt(0).toUpperCase() + status.slice(1) : 'New'
+  if (status === 'resolved') {
+    return 'แก้ไขแล้ว'
+  }
+
+  if (status === 'new') {
+    return 'ใหม่'
+  }
+
+  return status || 'ใหม่'
 }
 
 function formatDateTime(value) {
   if (!value) {
-    return 'Unknown'
+    return 'ไม่ทราบ'
   }
 
   try {
@@ -60,7 +68,7 @@ async function handoffRequest(path, { method = 'GET', body } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {
-    throw new Error(`Cannot reach API at ${API_BASE_URL}.`)
+    throw new Error(`ไม่สามารถเชื่อมต่อ API ที่ ${API_BASE_URL}`)
   }
 
   const raw = await response.text()
@@ -78,7 +86,7 @@ async function handoffRequest(path, { method = 'GET', body } = {}) {
     const errorText = Array.isArray(data?.message)
       ? data.message.join(', ')
       : data?.message || (typeof data === 'string' ? data : '')
-    throw new Error(errorText || `Request failed with status ${response.status}.`)
+    throw new Error(errorText || `คำขอล้มเหลวด้วยสถานะ ${response.status}`)
   }
 
   return data
@@ -181,7 +189,7 @@ function HandoffPage({ onToast = () => {} }) {
     }
 
     setReplyDraft(
-      `Hello ${selectedTicket.displayName || 'there'},\n\nI am the admin. I received your message and will help you here.`,
+      `สวัสดี ${selectedTicket.displayName || 'ค่ะ/ครับ'}\n\nเจ้าหน้าที่ได้รับข้อความของคุณแล้ว และจะช่วยดูแลต่อจากตรงนี้`,
     )
   }, [selectedTicket?.id])
 
@@ -264,17 +272,17 @@ function HandoffPage({ onToast = () => {} }) {
       }
 
       await navigator.clipboard.writeText(liffUrl)
-      setMessage('LIFF handoff URL copied to clipboard.')
+      setMessage('คัดลอก LIFF handoff URL แล้ว')
       setErrorMessage('')
-      onToast('LIFF URL copied')
+      onToast('คัดลอก LIFF URL แล้ว')
     } catch {
-      setErrorMessage('Cannot copy the LIFF handoff URL from this browser.')
+      setErrorMessage('ไม่สามารถคัดลอก LIFF handoff URL จากเบราว์เซอร์นี้ได้')
     }
   }
 
   async function handleCopyUserId() {
     if (!selectedTicket?.lineUserId) {
-      setErrorMessage('This ticket does not include a LINE user ID.')
+      setErrorMessage('ทิกเก็ตนี้ไม่มี LINE user ID')
       return
     }
 
@@ -284,11 +292,11 @@ function HandoffPage({ onToast = () => {} }) {
       }
 
       await navigator.clipboard.writeText(selectedTicket.lineUserId)
-      setMessage(`Copied LINE user ID for ticket #${selectedTicket.id}.`)
+      setMessage(`คัดลอก LINE user ID ของทิกเก็ต #${selectedTicket.id} แล้ว`)
       setErrorMessage('')
-      onToast('LINE user ID copied')
+      onToast('คัดลอก LINE user ID แล้ว')
     } catch {
-      setErrorMessage('Cannot copy the LINE user ID from this browser.')
+      setErrorMessage('ไม่สามารถคัดลอก LINE user ID จากเบราว์เซอร์นี้ได้')
     }
   }
 
@@ -311,8 +319,8 @@ function HandoffPage({ onToast = () => {} }) {
         currentTickets.map((ticket) => (ticket.id === updatedTicket.id ? updatedTicket : ticket)),
       )
       setSelectedTicketId(updatedTicket.id)
-      setMessage(`Ticket #${updatedTicket.id} marked ${formatStatus(status)}.`)
-      onToast(`Ticket ${formatStatus(status)}`)
+      setMessage(`ทิกเก็ต #${updatedTicket.id} ถูกเปลี่ยนเป็น${formatStatus(status)}แล้ว`)
+      onToast(`ทิกเก็ต${formatStatus(status)}`)
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -328,12 +336,12 @@ function HandoffPage({ onToast = () => {} }) {
     const nextReply = replyDraft.trim()
 
     if (!nextReply) {
-      setErrorMessage('Reply message is required.')
+      setErrorMessage('กรุณากรอกข้อความตอบกลับ')
       return
     }
 
     if (!selectedTicket.lineUserId) {
-      setErrorMessage('This ticket does not include a LINE user ID.')
+      setErrorMessage('ทิกเก็ตนี้ไม่มี LINE user ID')
       return
     }
 
@@ -355,8 +363,8 @@ function HandoffPage({ onToast = () => {} }) {
       setTickets(Array.isArray(nextTickets) ? nextTickets : [])
       setTicketMessages(Array.isArray(nextMessages) ? nextMessages : [])
       setReplyDraft('')
-      setMessage(`Reply sent to ${selectedTicket.displayName}.`)
-      onToast('Reply sent to LINE')
+      setMessage(`ส่งข้อความตอบกลับถึง ${selectedTicket.displayName} แล้ว`)
+      onToast('ส่งข้อความตอบกลับแล้ว')
 
       if (result?.handoffMessage?.ticketId) {
         setSelectedTicketId(result.handoffMessage.ticketId)
@@ -373,10 +381,9 @@ function HandoffPage({ onToast = () => {} }) {
       <div className="page-panel p-5">
         <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 md:flex-row md:items-start md:justify-between">
           <div>
-            <div className="text-lg font-bold text-slate-900">Live Handoff Inbox</div>
+            <div className="text-lg font-bold text-slate-900">กล่องข้อความส่งต่อแบบสด</div>
             <div className="mt-1 max-w-2xl text-sm text-slate-600">
-              Tickets created from the LIFF intake screen land here immediately. New user messages
-              sent to the LINE OA webhook will be attached to the latest open ticket for that user.
+              ทิกเก็ตจากหน้า LIFF จะเข้ามาที่นี่ทันที และข้อความใหม่จาก LINE OA จะถูกแนบกับทิกเก็ตล่าสุดที่ยังเปิดอยู่ของผู้ใช้นั้น
             </div>
           </div>
 
@@ -386,7 +393,7 @@ function HandoffPage({ onToast = () => {} }) {
               onClick={handleCopyLiffUrl}
               className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
             >
-              Copy LIFF URL
+              คัดลอก LIFF URL
             </button>
             <button
               type="button"
@@ -394,19 +401,19 @@ function HandoffPage({ onToast = () => {} }) {
               disabled={isRefreshing}
               className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
             >
-              {isRefreshing ? 'Refreshing...' : 'Refresh'}
+              {isRefreshing ? 'กำลังรีเฟรช...' : 'รีเฟรช'}
             </button>
           </div>
         </div>
 
         <div className="mt-4 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
-          <div className="font-semibold text-sky-900">LIFF intake URL</div>
+          <div className="font-semibold text-sky-900">URL สำหรับรับเรื่องผ่าน LIFF</div>
           <div className="mt-2 break-all">{liffUrl}</div>
         </div>
 
         <div className="mt-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-            {isLoading ? 'Loading tickets' : `${tickets.length} total tickets`}
+            {isLoading ? 'กำลังโหลดทิกเก็ต' : `${tickets.length} ทิกเก็ตทั้งหมด`}
           </div>
 
           <select
@@ -414,10 +421,10 @@ function HandoffPage({ onToast = () => {} }) {
             onChange={(event) => setStatusFilter(event.target.value)}
             className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
           >
-            <option value="all">All statuses</option>
-            <option value="new">New</option>
-            <option value="in_progress">In progress</option>
-            <option value="resolved">Resolved</option>
+            <option value="all">ทุกสถานะ</option>
+            <option value="new">ใหม่</option>
+            <option value="in_progress">กำลังดำเนินการ</option>
+            <option value="resolved">แก้ไขแล้ว</option>
           </select>
         </div>
 
@@ -435,19 +442,19 @@ function HandoffPage({ onToast = () => {} }) {
 
         {isLoading ? (
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-            Loading handoff tickets...
+            กำลังโหลดทิกเก็ตส่งต่อ...
           </div>
         ) : filteredTickets.length ? (
           <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
             <table className="w-full min-w-[52rem] text-sm">
               <thead className="bg-slate-50 text-slate-600">
                 <tr>
-                  <th className="px-4 py-3 text-left">User</th>
-                  <th className="px-4 py-3 text-left">What Happened</th>
-                  <th className="px-4 py-3 text-left">Submitted</th>
-                  <th className="px-4 py-3 text-left">Updated</th>
-                  <th className="px-4 py-3 text-left">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="px-4 py-3 text-left">ผู้ใช้</th>
+                  <th className="px-4 py-3 text-left">รายละเอียดปัญหา</th>
+                  <th className="px-4 py-3 text-left">ส่งเมื่อ</th>
+                  <th className="px-4 py-3 text-left">อัปเดตเมื่อ</th>
+                  <th className="px-4 py-3 text-left">สถานะ</th>
+                  <th className="px-4 py-3 text-right">การทำงาน</th>
                 </tr>
               </thead>
               <tbody>
@@ -459,7 +466,7 @@ function HandoffPage({ onToast = () => {} }) {
                       <td className="px-4 py-3">
                         <div className="font-medium text-slate-900">{ticket.displayName}</div>
                         <div className="mt-1 text-xs text-slate-500">
-                          {ticket.lineUserId || 'No LINE user ID'}
+                          {ticket.lineUserId || 'ไม่มี LINE user ID'}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-slate-700">
@@ -483,7 +490,7 @@ function HandoffPage({ onToast = () => {} }) {
                           ].join(' ')}
                           onClick={() => setSelectedTicketId(ticket.id)}
                         >
-                          Open
+                          เปิด
                         </button>
                       </td>
                     </tr>
@@ -494,16 +501,15 @@ function HandoffPage({ onToast = () => {} }) {
           </div>
         ) : (
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-            No tickets match the current filter yet.
+            ยังไม่มีทิกเก็ตที่ตรงกับตัวกรองนี้
           </div>
         )}
       </div>
 
       <div className="page-panel p-5">
-        <div className="text-lg font-bold text-slate-900">Ticket Detail</div>
+        <div className="text-lg font-bold text-slate-900">รายละเอียดทิกเก็ต</div>
         <div className="mt-1 text-sm text-slate-600">
-          Send live replies from the admin panel and they will be pushed to the user through your
-          LINE OA.
+          ส่งข้อความตอบกลับจากแผงแอดมิน และระบบจะส่งไปยังผู้ใช้ผ่าน LINE OA
         </div>
 
         {selectedTicket ? (
@@ -524,7 +530,7 @@ function HandoffPage({ onToast = () => {} }) {
               <div>
                 <div className="font-semibold text-slate-900">{selectedTicket.displayName}</div>
                 <div className="mt-1 text-xs text-slate-500">
-                  Ticket #{selectedTicket.id} | {formatDateTime(selectedTicket.createdAt)}
+                  ทิกเก็ต #{selectedTicket.id} | {formatDateTime(selectedTicket.createdAt)}
                 </div>
               </div>
             </div>
@@ -532,7 +538,7 @@ function HandoffPage({ onToast = () => {} }) {
             <div className="mt-5 grid grid-cols-1 gap-3">
               <div>
                 <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                  Status
+                  สถานะ
                 </label>
                 <div className="mt-2">
                   <StatusBadge tone={getHandoffTone(selectedTicket.status)}>
@@ -546,17 +552,17 @@ function HandoffPage({ onToast = () => {} }) {
                   LINE User ID
                 </label>
                 <div className="mt-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-                  <div className="break-all">{selectedTicket.lineUserId || 'Not provided by LIFF'}</div>
+                  <div className="break-all">{selectedTicket.lineUserId || 'ไม่ได้รับจาก LIFF'}</div>
                 </div>
               </div>
 
               <div>
                 <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                  Conversation
+                  บทสนทนา
                 </label>
                 <div className="mt-2 max-h-[24rem] overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-3">
                   {isLoadingMessages ? (
-                    <div className="text-sm text-slate-500">Loading conversation...</div>
+                    <div className="text-sm text-slate-500">กำลังโหลดบทสนทนา...</div>
                   ) : ticketMessages.length ? (
                     <div className="space-y-3">
                       {ticketMessages.map((ticketMessage) => {
@@ -581,7 +587,7 @@ function HandoffPage({ onToast = () => {} }) {
                                   isAdmin ? 'text-slate-300' : 'text-slate-400',
                                 ].join(' ')}
                               >
-                                {isAdmin ? 'Admin' : 'User'}
+                                {isAdmin ? 'แอดมิน' : 'ผู้ใช้'}
                               </div>
                               <div className="mt-2 whitespace-pre-wrap">{ticketMessage.message}</div>
                               <div
@@ -599,8 +605,7 @@ function HandoffPage({ onToast = () => {} }) {
                     </div>
                   ) : (
                     <div className="text-sm text-slate-500">
-                      No conversation messages yet. The first LIFF message will appear here after
-                      refresh.
+                      ยังไม่มีข้อความสนทนา ข้อความแรกจาก LIFF จะแสดงที่นี่หลังรีเฟรช
                     </div>
                   )}
                 </div>
@@ -608,14 +613,14 @@ function HandoffPage({ onToast = () => {} }) {
 
               <div>
                 <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                  Reply Message
+                  ข้อความตอบกลับ
                 </label>
                 <textarea
                   rows="5"
                   value={replyDraft}
                   onChange={(event) => setReplyDraft(event.target.value)}
                   className="mt-2 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
-                  placeholder="Type a reply that will be sent to the user in LINE OA."
+                  placeholder="พิมพ์ข้อความที่จะส่งถึงผู้ใช้ใน LINE OA"
                 />
               </div>
             </div>
@@ -627,14 +632,14 @@ function HandoffPage({ onToast = () => {} }) {
                 disabled={isSendingReply || !selectedTicket.lineUserId}
                 className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
               >
-                {isSendingReply ? 'Sending...' : 'Send Reply To LINE'}
+                {isSendingReply ? 'กำลังส่ง...' : 'ส่งข้อความไปที่ LINE'}
               </button>
               <button
                 type="button"
                 onClick={handleCopyUserId}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
               >
-                Copy LINE User ID
+                คัดลอก LINE User ID
               </button>
               <button
                 type="button"
@@ -642,7 +647,7 @@ function HandoffPage({ onToast = () => {} }) {
                 disabled={updatingStatus !== ''}
                 className="rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
               >
-                {updatingStatus === 'new' ? 'Saving...' : 'Mark As New'}
+                {updatingStatus === 'new' ? 'กำลังบันทึก...' : 'เปลี่ยนเป็นใหม่'}
               </button>
               <button
                 type="button"
@@ -650,7 +655,7 @@ function HandoffPage({ onToast = () => {} }) {
                 disabled={updatingStatus !== ''}
                 className="rounded-xl border border-amber-200 px-4 py-2 text-sm font-semibold text-amber-700 transition hover:border-amber-300 hover:bg-amber-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
               >
-                {updatingStatus === 'in_progress' ? 'Saving...' : 'Mark In Progress'}
+                {updatingStatus === 'in_progress' ? 'กำลังบันทึก...' : 'เปลี่ยนเป็นกำลังดำเนินการ'}
               </button>
               <button
                 type="button"
@@ -658,13 +663,13 @@ function HandoffPage({ onToast = () => {} }) {
                 disabled={updatingStatus !== ''}
                 className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-emerald-300"
               >
-                {updatingStatus === 'resolved' ? 'Saving...' : 'Resolve Ticket'}
+                {updatingStatus === 'resolved' ? 'กำลังบันทึก...' : 'ปิดทิกเก็ต'}
               </button>
             </div>
           </>
         ) : (
           <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-            Select a ticket from the table to review it here.
+            เลือกทิกเก็ตจากตารางเพื่อดูรายละเอียดที่นี่
           </div>
         )}
       </div>

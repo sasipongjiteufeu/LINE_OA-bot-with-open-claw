@@ -19,7 +19,7 @@ async function documentRequest(path, { method = 'GET', body } = {}) {
       body,
     })
   } catch {
-    throw new Error(`Cannot reach API at ${API_BASE_URL}.`)
+    throw new Error(`ไม่สามารถเชื่อมต่อ API ที่ ${API_BASE_URL}`)
   }
 
   const raw = await response.text()
@@ -38,7 +38,7 @@ async function documentRequest(path, { method = 'GET', body } = {}) {
       ? data.message.join(', ')
       : data?.message || (typeof data === 'string' ? data : '')
 
-    throw new Error(errorText || `Request failed with status ${response.status}.`)
+    throw new Error(errorText || `คำขอล้มเหลวด้วยสถานะ ${response.status}`)
   }
 
   return data
@@ -46,7 +46,7 @@ async function documentRequest(path, { method = 'GET', body } = {}) {
 
 function formatDateTime(value) {
   if (!value) {
-    return 'Unknown'
+    return 'ไม่ทราบ'
   }
 
   try {
@@ -152,7 +152,7 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
     event.preventDefault()
 
     if (!selectedFile) {
-      setErrorMessage('Please choose a PDF or Word document first.')
+      setErrorMessage('กรุณาเลือกเอกสาร PDF หรือ Word ก่อน')
       setMessage('')
       return
     }
@@ -177,8 +177,8 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
       if (fileInputRef.current) {
         fileInputRef.current.value = ''
       }
-      setMessage(`${uploadedDocument.originalName} uploaded successfully.`)
-      onToast('Document uploaded')
+      setMessage(`อัปโหลด ${uploadedDocument.originalName} สำเร็จ`)
+      onToast('อัปโหลดเอกสารแล้ว')
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -194,15 +194,15 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
 
       await navigator.clipboard.writeText(downloadUrl)
       setErrorMessage('')
-      setMessage('Download link copied to clipboard.')
-      onToast('Download link copied')
+      setMessage('คัดลอกลิงก์ดาวน์โหลดแล้ว')
+      onToast('คัดลอกลิงก์แล้ว')
     } catch {
-      setErrorMessage('Cannot copy the download link from this browser.')
+      setErrorMessage('ไม่สามารถคัดลอกลิงก์ดาวน์โหลดจากเบราว์เซอร์นี้ได้')
     }
   }
 
   async function handleDeleteDocument(document) {
-    const shouldDelete = window.confirm(`Delete ${document.originalName}?`)
+    const shouldDelete = window.confirm(`ต้องการลบ ${document.originalName} หรือไม่`)
 
     if (!shouldDelete) {
       return
@@ -220,8 +220,8 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
       setDocuments((currentDocuments) =>
         currentDocuments.filter((currentDocument) => currentDocument.id !== document.id),
       )
-      setMessage(`${document.originalName} deleted.`)
-      onToast('Document deleted')
+      setMessage(`ลบ ${document.originalName} แล้ว`)
+      onToast('ลบเอกสารแล้ว')
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -235,14 +235,13 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
         <form className="page-panel p-5" onSubmit={handleUploadDocument}>
           <div className="flex items-start justify-between gap-4">
             <div>
-              <div className="font-semibold text-slate-900">Upload Document</div>
+              <div className="font-semibold text-slate-900">อัปโหลดเอกสาร</div>
               <div className="mt-1 text-sm text-slate-500">
-                Upload PDF, DOC, or DOCX files and the page will generate a direct download link
-                you can share with anyone.
+                อัปโหลดไฟล์ PDF, DOC หรือ DOCX แล้วระบบจะสร้างลิงก์ดาวน์โหลดสำหรับแชร์
               </div>
             </div>
             <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-              File Library
+              คลังไฟล์
             </div>
           </div>
 
@@ -259,24 +258,24 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
             onClick={() => fileInputRef.current?.click()}
             className="mt-5 flex w-full flex-col items-center justify-center rounded-3xl border border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center transition hover:border-slate-400 hover:bg-white"
           >
-            <span className="text-sm font-semibold text-slate-900">Choose document</span>
+            <span className="text-sm font-semibold text-slate-900">เลือกเอกสาร</span>
             <span className="mt-2 text-sm text-slate-500">
-              Accepted file types: PDF, DOC, DOCX
+              รองรับไฟล์: PDF, DOC, DOCX
             </span>
             <span className="mt-1 text-xs uppercase tracking-[0.18em] text-slate-400">
-              Max size 15 MB
+              ขนาดสูงสุด 15 MB
             </span>
           </button>
 
           <div className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-3">
             <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-              Selected File
+              ไฟล์ที่เลือก
             </div>
             <div className="mt-2 text-sm font-semibold text-slate-900">
-              {selectedFile ? selectedFile.name : 'No file selected'}
+              {selectedFile ? selectedFile.name : 'ยังไม่ได้เลือกไฟล์'}
             </div>
             <div className="mt-1 text-xs text-slate-500">
-              {selectedFile ? formatFileSize(selectedFile.size) : 'Pick a file to upload.'}
+              {selectedFile ? formatFileSize(selectedFile.size) : 'เลือกไฟล์เพื่ออัปโหลด'}
             </div>
           </div>
 
@@ -286,7 +285,7 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
               disabled={isUploading}
               className="rounded-2xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
             >
-              {isUploading ? 'Uploading...' : 'Upload Document'}
+              {isUploading ? 'กำลังอัปโหลด...' : 'อัปโหลดเอกสาร'}
             </button>
           </div>
 
@@ -304,29 +303,28 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
         </form>
 
         <div className="page-panel p-5">
-          <div className="font-semibold text-slate-900">Sharing Rules</div>
+          <div className="font-semibold text-slate-900">วิธีแชร์เอกสาร</div>
           <div className="mt-3 space-y-3 text-sm text-slate-600">
-            <p>1. Upload a file from this page.</p>
-            <p>2. Copy the generated download link for that file.</p>
-            <p>3. Send the link to another user so they can download the same document.</p>
+            <p>1. อัปโหลดไฟล์จากหน้านี้</p>
+            <p>2. คัดลอกลิงก์ดาวน์โหลดที่ระบบสร้างให้</p>
+            <p>3. ส่งลิงก์ให้ผู้ใช้อื่นเพื่อดาวน์โหลดเอกสารเดียวกัน</p>
           </div>
 
           <div className="mt-4 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
-            Download links point directly to the API, so they stay usable outside this dashboard as
-            long as the API is reachable.
+            ลิงก์ดาวน์โหลดเชื่อมตรงไปที่ API จึงใช้งานนอกแดชบอร์ดได้ตราบใดที่ API เปิดใช้งานอยู่
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
               <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-                Total Docs
+                เอกสารทั้งหมด
               </div>
               <div className="mt-2 text-2xl font-bold text-slate-900">{documents.length}</div>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
               <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-                API Target
+                API ปลายทาง
               </div>
               <div className="mt-2 break-all text-sm font-semibold text-slate-900">
                 {API_BASE_URL}
@@ -339,33 +337,32 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
       <div className="page-panel p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="font-semibold text-slate-900">Document Library</div>
+            <div className="font-semibold text-slate-900">คลังเอกสาร</div>
             <div className="mt-1 text-sm text-slate-500">
-              Every uploaded document includes a download action, a copyable share link, and a
-              delete action.
+              เอกสารที่อัปโหลดจะมีปุ่มดาวน์โหลด คัดลอกลิงก์ และลบไฟล์
             </div>
           </div>
 
           <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-            {isLoading ? 'Loading' : `${documents.length} files`}
+            {isLoading ? 'กำลังโหลด' : `${documents.length} ไฟล์`}
           </div>
         </div>
 
         {isLoading ? (
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-            Loading documents...
+            กำลังโหลดเอกสาร...
           </div>
         ) : documents.length ? (
           <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
             <table className="w-full min-w-[58rem] text-sm">
               <thead className="bg-slate-50 text-slate-600">
                 <tr>
-                  <th className="px-4 py-3 text-left">Document</th>
-                  <th className="px-4 py-3 text-left">Type</th>
-                  <th className="px-4 py-3 text-left">Size</th>
-                  <th className="px-4 py-3 text-left">Uploaded</th>
-                  <th className="px-4 py-3 text-left">Share Link</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="px-4 py-3 text-left">เอกสาร</th>
+                  <th className="px-4 py-3 text-left">ประเภท</th>
+                  <th className="px-4 py-3 text-left">ขนาด</th>
+                  <th className="px-4 py-3 text-left">อัปโหลดเมื่อ</th>
+                  <th className="px-4 py-3 text-left">ลิงก์แชร์</th>
+                  <th className="px-4 py-3 text-right">การทำงาน</th>
                 </tr>
               </thead>
               <tbody>
@@ -394,14 +391,14 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
                           rel="noreferrer"
                           className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
                         >
-                          Download
+                          ดาวน์โหลด
                         </a>
                         <button
                           type="button"
                           onClick={() => handleCopyLink(document.downloadUrl)}
                           className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
                         >
-                          Copy Link
+                          คัดลอกลิงก์
                         </button>
                         <button
                           type="button"
@@ -409,7 +406,7 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
                           disabled={deletingDocumentId === document.id}
                           className="rounded-xl border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
                         >
-                          {deletingDocumentId === document.id ? 'Deleting...' : 'Delete'}
+                          {deletingDocumentId === document.id ? 'กำลังลบ...' : 'ลบ'}
                         </button>
                       </div>
                     </td>
@@ -420,8 +417,7 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
           </div>
         ) : (
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-            No documents uploaded yet. Use the upload area above to add your first PDF or Word
-            document.
+            ยังไม่มีเอกสารที่อัปโหลด ใช้พื้นที่อัปโหลดด้านบนเพื่อเพิ่มไฟล์ PDF หรือ Word ไฟล์แรก
           </div>
         )}
       </div>

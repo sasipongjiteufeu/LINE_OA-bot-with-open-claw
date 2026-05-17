@@ -11,20 +11,20 @@ const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
 const TICKET_STATUS_METRICS = [
   {
     key: 'new',
-    label: 'New',
-    detail: 'Tickets waiting for admin review',
+    label: 'ใหม่',
+    detail: 'ทิกเก็ตที่รอเจ้าหน้าที่ตรวจสอบ',
     tone: 'border-rose-200 bg-rose-50 text-rose-700',
   },
   {
     key: 'in_progress',
-    label: 'In Progress',
-    detail: 'Tickets currently being handled',
+    label: 'กำลังดำเนินการ',
+    detail: 'ทิกเก็ตที่อยู่ระหว่างดูแล',
     tone: 'border-amber-200 bg-amber-50 text-amber-700',
   },
   {
     key: 'resolved',
-    label: 'Resolved',
-    detail: 'Tickets already completed',
+    label: 'แก้ไขแล้ว',
+    detail: 'ทิกเก็ตที่ดำเนินการเสร็จแล้ว',
     tone: 'border-emerald-200 bg-emerald-50 text-emerald-700',
   },
 ]
@@ -56,7 +56,7 @@ async function dashboardRequest(path) {
       headers: API_REQUEST_HEADERS,
     })
   } catch {
-    throw new Error(`Cannot reach API at ${API_BASE_URL}.`)
+    throw new Error(`ไม่สามารถเชื่อมต่อ API ที่ ${API_BASE_URL}`)
   }
 
   const raw = await response.text()
@@ -74,7 +74,7 @@ async function dashboardRequest(path) {
     const errorText = Array.isArray(data?.message)
       ? data.message.join(', ')
       : data?.message || (typeof data === 'string' ? data : '')
-    throw new Error(errorText || `Request failed with status ${response.status}.`)
+    throw new Error(errorText || `คำขอล้มเหลวด้วยสถานะ ${response.status}`)
   }
 
   return data
@@ -82,7 +82,7 @@ async function dashboardRequest(path) {
 
 function formatDateTime(value) {
   if (!value) {
-    return 'Unknown'
+    return 'ไม่ทราบ'
   }
 
   try {
@@ -326,13 +326,13 @@ function SatisfactionPage() {
   const recentFeedback = Array.isArray(report?.recentFeedback) ? report.recentFeedback : []
   const positivePercent = total ? ((positive / total) * 100).toFixed(1) : '0.0'
   const feedbackMetrics = [
-    { label: 'Votes Sent', value: total.toLocaleString(), detail: 'Total satisfaction submissions' },
-    { label: 'Tickets', value: ticketCount.toLocaleString(), detail: 'Unique ticket/reference IDs' },
-    { label: 'IDs Sent', value: senderIdCount.toLocaleString(), detail: 'Unique IDs from vote links' },
+    { label: 'คะแนนที่ส่ง', value: total.toLocaleString(), detail: 'จำนวนผลประเมินทั้งหมด' },
+    { label: 'ทิกเก็ต', value: ticketCount.toLocaleString(), detail: 'รหัสทิกเก็ต/อ้างอิงที่ไม่ซ้ำ' },
+    { label: 'รหัสผู้ใช้', value: senderIdCount.toLocaleString(), detail: 'รหัสที่ไม่ซ้ำจากลิงก์โหวต' },
     {
-      label: 'Avg rating',
+      label: 'คะแนนเฉลี่ย',
       value: averageRating ? averageRating.toFixed(2) : '0.00',
-      detail: `${positivePercent}% rated 4-5`,
+      detail: `${positivePercent}% ให้คะแนน 4-5`,
     },
   ]
 
@@ -363,7 +363,7 @@ function SatisfactionPage() {
     event.preventDefault()
 
     if (dateFilters.from && dateFilters.to && dateFilters.to < dateFilters.from) {
-      setErrorMessage('To date cannot be earlier than from date.')
+      setErrorMessage('วันที่สิ้นสุดต้องไม่อยู่ก่อนวันที่เริ่มต้น')
       return
     }
 
@@ -388,13 +388,13 @@ function SatisfactionPage() {
 
       await navigator.clipboard.writeText(voteUrl)
     } catch {
-      setErrorMessage('Cannot copy the vote URL from this browser.')
+      setErrorMessage('ไม่สามารถคัดลอกลิงก์โหวตจากเบราว์เซอร์นี้ได้')
     }
   }
 
   function handleExportPdf() {
     if (!report) {
-      setErrorMessage('Load the dashboard before exporting PDF.')
+      setErrorMessage('กรุณาโหลดแดชบอร์ดก่อนส่งออก PDF')
       return
     }
 
@@ -402,26 +402,26 @@ function SatisfactionPage() {
       dateStyle: 'medium',
       timeStyle: 'short',
     }).format(new Date())
-    const fromLabel = dateFilters.from || 'All'
-    const toLabel = dateFilters.to || 'All'
+    const fromLabel = dateFilters.from || 'ทั้งหมด'
+    const toLabel = dateFilters.to || 'ทั้งหมด'
     const pdfLines = [
-      'Dashboard Report',
-      `Exported: ${exportedAt}`,
-      `Date range: ${fromLabel} to ${toLabel}`,
+      'รายงานแดชบอร์ด',
+      `ส่งออกเมื่อ: ${exportedAt}`,
+      `ช่วงวันที่: ${fromLabel} ถึง ${toLabel}`,
       '',
-      `Votes Sent: ${total}`,
-      `Tickets: ${ticketCount}`,
-      `New Tickets: ${ticketStatusCounts.new}`,
-      `In Progress Tickets: ${ticketStatusCounts.in_progress}`,
-      `Resolved Tickets: ${ticketStatusCounts.resolved}`,
-      `IDs Sent: ${senderIdCount}`,
-      `Average Rating: ${averageRating ? averageRating.toFixed(2) : '0.00'} / 5`,
-      `Positive Rating: ${positivePercent}% rated 4-5`,
+      `คะแนนที่ส่ง: ${total}`,
+      `ทิกเก็ต: ${ticketCount}`,
+      `ทิกเก็ตใหม่: ${ticketStatusCounts.new}`,
+      `ทิกเก็ตกำลังดำเนินการ: ${ticketStatusCounts.in_progress}`,
+      `ทิกเก็ตแก้ไขแล้ว: ${ticketStatusCounts.resolved}`,
+      `รหัสผู้ใช้: ${senderIdCount}`,
+      `คะแนนเฉลี่ย: ${averageRating ? averageRating.toFixed(2) : '0.00'} / 5`,
+      `คะแนนเชิงบวก: ${positivePercent}% ให้คะแนน 4-5`,
       '',
-      'Rating Distribution',
-      ...[5, 4, 3, 2, 1].map((score) => `${score} star: ${distribution[score] || 0}`),
+      'การกระจายคะแนน',
+      ...[5, 4, 3, 2, 1].map((score) => `${score} ดาว: ${distribution[score] || 0}`),
       '',
-      'Recent Feedback',
+      'ผลตอบรับล่าสุด',
       ...recentFeedback.slice(0, 12).map((item) => {
         const reference = item.reference || '-'
         const comment = item.comment || '-'
@@ -446,7 +446,7 @@ function SatisfactionPage() {
       <div className="page-panel p-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div>
-            <div className="font-semibold text-slate-900">Public vote link</div>
+            <div className="font-semibold text-slate-900">ลิงก์โหวตสาธารณะ</div>
             <div className="mt-2 break-all rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
               {voteUrl}
             </div>
@@ -457,7 +457,7 @@ function SatisfactionPage() {
               onClick={handleCopyVoteUrl}
               className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
             >
-              Copy Link
+              คัดลอกลิงก์
             </button>
             <button
               type="button"
@@ -465,7 +465,7 @@ function SatisfactionPage() {
               disabled={isRefreshing || isTicketSummaryRefreshing}
               className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
             >
-              {isRefreshing || isTicketSummaryRefreshing ? 'Refreshing...' : 'Refresh'}
+              {isRefreshing || isTicketSummaryRefreshing ? 'กำลังรีเฟรช...' : 'รีเฟรช'}
             </button>
           </div>
         </div>
@@ -475,7 +475,7 @@ function SatisfactionPage() {
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
           <div>
             <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-              From
+              จากวันที่
             </label>
             <input
               type="date"
@@ -488,7 +488,7 @@ function SatisfactionPage() {
 
           <div>
             <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-              To
+              ถึงวันที่
             </label>
             <input
               type="date"
@@ -505,14 +505,14 @@ function SatisfactionPage() {
               disabled={isLoading}
               className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
             >
-              Apply
+              ใช้ตัวกรอง
             </button>
             <button
               type="button"
               onClick={handleClearFilters}
               className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
             >
-              Clear
+              ล้าง
             </button>
             <button
               type="button"
@@ -520,7 +520,7 @@ function SatisfactionPage() {
               disabled={isLoading || !report}
               className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
             >
-              Export PDF
+              ส่งออก PDF
             </button>
           </div>
         </div>
@@ -534,7 +534,7 @@ function SatisfactionPage() {
 
       {ticketSummaryError ? (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          Ticket summary unavailable: {ticketSummaryError}
+          ไม่สามารถโหลดสรุปทิกเก็ตได้: {ticketSummaryError}
         </div>
       ) : null}
 
@@ -562,7 +562,7 @@ function SatisfactionPage() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="page-panel p-4">
-          <div className="font-semibold text-slate-900">Rating distribution</div>
+          <div className="font-semibold text-slate-900">การกระจายคะแนน</div>
           <div className="mt-4 space-y-3 text-sm">
             {[5, 4, 3, 2, 1].map((score) => {
               const count = distribution[score] || 0
@@ -570,7 +570,7 @@ function SatisfactionPage() {
 
               return (
                 <div key={score} className="grid grid-cols-[3.5rem_1fr_3rem] items-center gap-3">
-                  <div className="font-semibold text-slate-700">{score} star</div>
+                  <div className="font-semibold text-slate-700">{score} ดาว</div>
                   <div className="h-3 overflow-hidden rounded-full bg-slate-100">
                     <div
                       className="h-full rounded-full bg-amber-400"
@@ -585,22 +585,22 @@ function SatisfactionPage() {
         </div>
 
         <div className="page-panel p-4">
-          <div className="font-semibold text-slate-900">Recent feedback</div>
+          <div className="font-semibold text-slate-900">ผลตอบรับล่าสุด</div>
           <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-slate-600">
                 <tr>
-                  <th className="px-3 py-2 text-left">Time</th>
-                  <th className="px-3 py-2 text-left">Score</th>
-                  <th className="px-3 py-2 text-left">Ticket / ID</th>
-                  <th className="px-3 py-2 text-left">Comment</th>
+                  <th className="px-3 py-2 text-left">เวลา</th>
+                  <th className="px-3 py-2 text-left">คะแนน</th>
+                  <th className="px-3 py-2 text-left">ทิกเก็ต / ID</th>
+                  <th className="px-3 py-2 text-left">ความคิดเห็น</th>
                 </tr>
               </thead>
               <tbody>
                 {isLoading ? (
                   <tr className="border-t border-slate-100">
                     <td className="px-3 py-3 text-slate-500" colSpan="4">
-                      Loading satisfaction feedback...
+                      กำลังโหลดผลตอบรับ...
                     </td>
                   </tr>
                 ) : recentFeedback.length ? (
@@ -615,7 +615,7 @@ function SatisfactionPage() {
                 ) : (
                   <tr className="border-t border-slate-100">
                     <td className="px-3 py-3 text-slate-500" colSpan="4">
-                      No satisfaction feedback yet.
+                      ยังไม่มีผลตอบรับความพึงพอใจ
                     </td>
                   </tr>
                 )}

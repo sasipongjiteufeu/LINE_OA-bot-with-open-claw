@@ -23,7 +23,7 @@ async function satisfactionRequest(path, { method = 'GET', body } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {
-    throw new Error(`Cannot reach API at ${API_BASE_URL}.`)
+    throw new Error(`ไม่สามารถเชื่อมต่อ API ที่ ${API_BASE_URL}`)
   }
 
   const raw = await response.text()
@@ -41,7 +41,7 @@ async function satisfactionRequest(path, { method = 'GET', body } = {}) {
     const errorText = Array.isArray(data?.message)
       ? data.message.join(', ')
       : data?.message || (typeof data === 'string' ? data : '')
-    throw new Error(errorText || `Request failed with status ${response.status}.`)
+    throw new Error(errorText || `คำขอล้มเหลวด้วยสถานะ ${response.status}`)
   }
 
   return data
@@ -71,7 +71,7 @@ function SatisfactionVotePage({ onToast = () => {} }) {
     event.preventDefault()
 
     if (!rating) {
-      setErrorMessage('Please choose a rating from 1 to 5 stars.')
+      setErrorMessage('กรุณาเลือกคะแนน 1 ถึง 5 ดาว')
       setSuccessMessage('')
       return
     }
@@ -92,8 +92,8 @@ function SatisfactionVotePage({ onToast = () => {} }) {
       })
 
       setComment('')
-      setSuccessMessage('Thank you. Your rating was submitted.')
-      onToast('Satisfaction rating submitted')
+      setSuccessMessage('ขอบคุณ ระบบบันทึกคะแนนของคุณแล้ว')
+      onToast('ส่งคะแนนความพึงพอใจแล้ว')
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -109,20 +109,19 @@ function SatisfactionVotePage({ onToast = () => {} }) {
           className="w-full rounded-[2rem] border border-slate-200 bg-white/95 p-5 shadow-[0_30px_80px_rgba(15,23,42,0.16)] sm:p-8"
         >
           <div className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-amber-800">
-            Satisfaction
+            ความพึงพอใจ
           </div>
 
           <div className="mt-5">
-            <h1 className="text-3xl font-bold text-slate-950">Rate your experience</h1>
+            <h1 className="text-3xl font-bold text-slate-950">ให้คะแนนประสบการณ์ของคุณ</h1>
             <p className="mt-3 text-sm leading-6 text-slate-600">
-              Choose a score from 1 to 5 stars. This page works from a normal link and does not use
-              LIFF or LINE profile data.
+              เลือกคะแนน 1 ถึง 5 ดาว หน้านี้เปิดจากลิงก์ทั่วไปและไม่ใช้ข้อมูลโปรไฟล์ LIFF หรือ LINE
             </p>
           </div>
 
           <div className="mt-6">
             <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-              Rating
+              คะแนน
             </label>
             <div
               className="mt-3 flex justify-center gap-2 rounded-[1.5rem] border border-slate-200 bg-slate-50 px-3 py-5"
@@ -143,7 +142,7 @@ function SatisfactionVotePage({ onToast = () => {} }) {
                         ? 'bg-amber-400 text-white shadow-sm'
                         : 'bg-white text-slate-300 hover:bg-amber-50 hover:text-amber-300',
                     ].join(' ')}
-                    aria-label={`Rate ${star} star${star === 1 ? '' : 's'}`}
+                    aria-label={`ให้ ${star} ดาว`}
                   >
                     ★
                   </button>
@@ -151,26 +150,26 @@ function SatisfactionVotePage({ onToast = () => {} }) {
               })}
             </div>
             <div className="mt-3 text-center text-sm font-semibold text-slate-700">
-              {rating ? `${rating} out of 5` : 'No rating selected'}
+              {rating ? `${rating} จาก 5` : 'ยังไม่ได้เลือกคะแนน'}
             </div>
           </div>
 
           <div className="mt-5">
             <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-              Comment
+              ความคิดเห็น
             </label>
             <textarea
               rows="5"
               value={comment}
               onChange={(event) => setComment(event.target.value)}
               className="mt-2 w-full rounded-[1.5rem] border border-slate-200 bg-white px-4 py-4 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
-              placeholder="Optional feedback"
+              placeholder="แสดงความคิดเห็นเพิ่มเติม (ไม่บังคับ)"
             />
           </div>
 
           {reference ? (
             <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
-              Reference: {reference}
+              อ้างอิง: {reference}
             </div>
           ) : null}
 
@@ -191,10 +190,10 @@ function SatisfactionVotePage({ onToast = () => {} }) {
             disabled={isSubmitting}
             className="mt-6 w-full rounded-[1.2rem] bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
           >
-            {isSubmitting ? 'Submitting...' : 'Submit Rating'}
+            {isSubmitting ? 'กำลังส่ง...' : 'ส่งคะแนน'}
           </button>
 
-          <div className="mt-5 text-center text-xs text-slate-400">API target: {API_BASE_URL}</div>
+          <div className="mt-5 text-center text-xs text-slate-400">API ปลายทาง: {API_BASE_URL}</div>
         </form>
       </section>
     </main>
