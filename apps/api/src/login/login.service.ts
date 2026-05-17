@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  OnApplicationBootstrap,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -23,8 +24,11 @@ export interface PublicLoginUser {
   username: string;
 }
 
+const DEFAULT_SEED_USERNAME = 'root';
+const DEFAULT_SEED_PASSWORD = 'root123456';
+
 @Injectable()
-export class LoginService {
+export class LoginService implements OnApplicationBootstrap {
   private readonly encryptionKey: Buffer;
 
   constructor(
@@ -39,6 +43,10 @@ export class LoginService {
       'lineoa-keyword-bot-local-development-key';
 
     this.encryptionKey = createHash('sha256').update(configuredKey).digest();
+  }
+
+  async onApplicationBootstrap() {
+    await this.ensureSeedLoginUser();
   }
 
   async findAll(): Promise<PublicLoginUser[]> {
@@ -117,6 +125,22 @@ export class LoginService {
     }
 
     return this.comparePassword(normalizedPassword, user.passwordHash);
+  }
+
+  private async ensureSeedLoginUser() {
+    const users = await this.loginRepository.find();
+    const hasSeedUser = users.some(
+      (user) => this.decrypt(user.usernameEncrypted) === DEFAULT_SEED_USERNAME,
+    );
+
+    if (hasSeedUser) {
+      return;
+    }
+
+    await this.loginRepository.save({
+      usernameEncrypted: this.encrypt(DEFAULT_SEED_USERNAME),
+      passwordHash: await this.hashPassword(DEFAULT_SEED_PASSWORD),
+    });
   }
 
   private async assertUsernameAvailable(username: string, currentId = '') {
