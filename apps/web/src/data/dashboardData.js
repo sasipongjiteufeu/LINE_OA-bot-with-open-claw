@@ -3,6 +3,7 @@ export const navItems = [
   { key: 'handoff', label: 'กล่องข้อความส่งต่อ' },
   { key: 'satisfaction', label: 'แดชบอร์ด' },
   { key: 'bothook', label: 'บอทฮุก' },
+  { key: 'users', label: 'Login Users' },
 ]
 
 export const pageMeta = {
@@ -23,26 +24,11 @@ export const pageMeta = {
     title: 'บอทฮุก',
     description: 'ตั้งค่าการเชื่อมต่อ LINE API และทดสอบการส่งข้อความ',
   },
+  users: {
+    title: 'Login Users',
+    description: 'Add, edit, and delete dashboard login credentials stored securely in the database.',
+  },
 }
-
-export const documents = [
-  {
-    title: 'แบบฟอร์มขอไปราชการ',
-    category: 'ไปราชการ',
-    tag: 'แบบฟอร์ม',
-    updated: '2026-02-24',
-    status: 'เผยแพร่',
-    tone: 'emerald',
-  },
-  {
-    title: 'ระเบียบการเบิกค่าเดินทาง',
-    category: 'การเงิน',
-    tag: 'ระเบียบ',
-    updated: '2026-02-22',
-    status: 'ฉบับร่าง',
-    tone: 'amber',
-  },
-]
 
 export const faqs = [
   {
@@ -59,48 +45,4 @@ export const faqs = [
     status: 'ฉบับร่าง',
     tone: 'amber',
   },
-]
-
-export const tickets = [
-  {
-    user: 'U0xx...12',
-    question: 'ขอเอกสารแต่งตั้งกรรมการสอบ',
-    time: '10:12',
-    status: 'ยังไม่ตอบ',
-    tone: 'rose',
-  },
-  {
-    user: 'U0aa...77',
-    question: 'เบิกค่าเดินทางต้องใช้เอกสารอะไรบ้าง',
-    time: '09:40',
-    status: 'กำลังดำเนินการ',
-    tone: 'amber',
-  },
-  {
-    user: 'U0bb...33',
-    question: 'ขอแบบฟอร์มไปราชการ',
-    time: 'เมื่อวาน',
-    status: 'แก้ไขแล้ว',
-    tone: 'emerald',
-  },
-]
-
-export const metrics = [
-  { label: 'ผู้ใช้รายวัน', value: '512' },
-  { label: 'ข้อความ', value: '3,902' },
-  { label: 'ตอบจาก FAQ', value: '61%' },
-  { label: 'เวลาตอบเฉลี่ย', value: '820ms' },
-]
-
-export const feedbackMetrics = [
-  { label: 'ผลตอบรับทั้งหมด', value: '1,240', detail: 'ทั้งหมดในช่วงเวลาที่เลือก' },
-  { label: 'เชิงบวก', value: '1,020', detail: '82.3%' },
-  { label: 'เชิงลบ', value: '220', detail: '17.7%' },
-  { label: 'คะแนนเฉลี่ย', value: '4.3', detail: 'จาก 5' },
-]
-
-export const recentFeedback = [
-  { time: '10:15', user: 'U0xx...12', score: 'ไม่พอใจ', context: 'ค้นหาเอกสารไม่พบ' },
-  { time: '09:58', user: 'U0aa...77', score: 'พอใจ', context: 'ตอบจาก FAQ' },
-  { time: 'เมื่อวาน', user: 'U0bb...33', score: '4 ดาว', context: 'ส่งลิงก์เอกสาร' },
 ]

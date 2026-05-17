@@ -9,6 +9,7 @@ import SatisfactionPage from './components/SatisfactionPage'
 import SatisfactionVotePage from './components/SatisfactionVotePage'
 import SidebarNav from './components/SidebarNav'
 import ToastChip from './components/ToastChip'
+import UsersPage from './components/UsersPage'
 import { navItems, pageMeta } from './data/dashboardData'
 
 const LIFF_ID = import.meta.env.VITE_LIFF_ID?.trim() || ''
@@ -18,6 +19,7 @@ const pageComponents = {
   handoff: HandoffPage,
   satisfaction: SatisfactionPage,
   bothook: BotHookPage,
+  users: UsersPage,
 }
 
 function isLikelyLineClient() {
@@ -148,7 +150,7 @@ function App() {
       }
     }
 
-    if (activePage === 'handoff' || activePage === 'bothook') {
+    if (activePage === 'handoff' || activePage === 'bothook' || activePage === 'users') {
       return {
         onToast: setToastMessage,
       }
