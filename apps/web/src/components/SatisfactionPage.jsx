@@ -8,7 +8,47 @@ const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
   ? { 'ngrok-skip-browser-warning': '1' }
   : {}
 
-async function satisfactionRequest(path) {
+const TICKET_STATUS_METRICS = [
+  {
+    key: 'new',
+    label: 'New',
+    detail: 'Tickets waiting for admin review',
+    tone: 'border-rose-200 bg-rose-50 text-rose-700',
+  },
+  {
+    key: 'in_progress',
+    label: 'In Progress',
+    detail: 'Tickets currently being handled',
+    tone: 'border-amber-200 bg-amber-50 text-amber-700',
+  },
+  {
+    key: 'resolved',
+    label: 'Resolved',
+    detail: 'Tickets already completed',
+    tone: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  },
+]
+
+function getTicketStatusCounts(tickets = []) {
+  return tickets.reduce(
+    (counts, ticket) => {
+      const status = String(ticket?.status || 'new').trim().toLowerCase()
+
+      if (status in counts) {
+        counts[status] += 1
+      }
+
+      return counts
+    },
+    {
+      new: 0,
+      in_progress: 0,
+      resolved: 0,
+    },
+  )
+}
+
+async function dashboardRequest(path) {
   let response
 
   try {
@@ -131,9 +171,17 @@ function buildDashboardPdf(lines) {
 
 function SatisfactionPage() {
   const [report, setReport] = useState(null)
+  const [ticketStatusCounts, setTicketStatusCounts] = useState({
+    new: 0,
+    in_progress: 0,
+    resolved: 0,
+  })
   const [errorMessage, setErrorMessage] = useState('')
+  const [ticketSummaryError, setTicketSummaryError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [isTicketSummaryLoading, setIsTicketSummaryLoading] = useState(true)
+  const [isTicketSummaryRefreshing, setIsTicketSummaryRefreshing] = useState(false)
   const [dateFilters, setDateFilters] = useState({
     from: '',
     to: '',
@@ -170,7 +218,7 @@ function SatisfactionPage() {
     }
 
     try {
-      const nextReport = await satisfactionRequest(getReportPath(filters))
+      const nextReport = await dashboardRequest(getReportPath(filters))
       setReport(nextReport)
       setErrorMessage('')
     } catch (error) {
@@ -181,12 +229,37 @@ function SatisfactionPage() {
     }
   }
 
+  async function loadTicketSummary({ silent = false } = {}) {
+    if (!silent) {
+      setIsTicketSummaryLoading(true)
+    } else {
+      setIsTicketSummaryRefreshing(true)
+    }
+
+    try {
+      const nextTickets = await dashboardRequest('/handoff/tickets')
+      const normalizedTickets = Array.isArray(nextTickets) ? nextTickets : []
+      setTicketStatusCounts(getTicketStatusCounts(normalizedTickets))
+      setTicketSummaryError('')
+    } catch (error) {
+      setTicketSummaryError(error.message)
+    } finally {
+      setIsTicketSummaryLoading(false)
+      setIsTicketSummaryRefreshing(false)
+    }
+  }
+
+  function handleRefreshDashboard() {
+    loadReport({ silent: true })
+    loadTicketSummary({ silent: true })
+  }
+
   useEffect(() => {
     let isMounted = true
 
     async function loadInitialReport() {
       try {
-        const nextReport = await satisfactionRequest(getReportPath())
+        const nextReport = await dashboardRequest(getReportPath())
 
         if (!isMounted) {
           return
@@ -206,6 +279,38 @@ function SatisfactionPage() {
     }
 
     loadInitialReport()
+
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let isMounted = true
+
+    async function loadInitialTicketSummary() {
+      try {
+        const nextTickets = await dashboardRequest('/handoff/tickets')
+
+        if (!isMounted) {
+          return
+        }
+
+        const normalizedTickets = Array.isArray(nextTickets) ? nextTickets : []
+        setTicketStatusCounts(getTicketStatusCounts(normalizedTickets))
+        setTicketSummaryError('')
+      } catch (error) {
+        if (isMounted) {
+          setTicketSummaryError(error.message)
+        }
+      } finally {
+        if (isMounted) {
+          setIsTicketSummaryLoading(false)
+        }
+      }
+    }
+
+    loadInitialTicketSummary()
 
     return () => {
       isMounted = false
@@ -306,6 +411,9 @@ function SatisfactionPage() {
       '',
       `Votes Sent: ${total}`,
       `Tickets: ${ticketCount}`,
+      `New Tickets: ${ticketStatusCounts.new}`,
+      `In Progress Tickets: ${ticketStatusCounts.in_progress}`,
+      `Resolved Tickets: ${ticketStatusCounts.resolved}`,
       `IDs Sent: ${senderIdCount}`,
       `Average Rating: ${averageRating ? averageRating.toFixed(2) : '0.00'} / 5`,
       `Positive Rating: ${positivePercent}% rated 4-5`,
@@ -353,11 +461,11 @@ function SatisfactionPage() {
             </button>
             <button
               type="button"
-              onClick={() => loadReport({ silent: true })}
-              disabled={isRefreshing}
+              onClick={handleRefreshDashboard}
+              disabled={isRefreshing || isTicketSummaryRefreshing}
               className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
             >
-              {isRefreshing ? 'Refreshing...' : 'Refresh'}
+              {isRefreshing || isTicketSummaryRefreshing ? 'Refreshing...' : 'Refresh'}
             </button>
           </div>
         </div>
@@ -423,6 +531,24 @@ function SatisfactionPage() {
           {errorMessage}
         </div>
       ) : null}
+
+      {ticketSummaryError ? (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          Ticket summary unavailable: {ticketSummaryError}
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        {TICKET_STATUS_METRICS.map((metric) => (
+          <div key={metric.key} className={`rounded-2xl border px-4 py-4 ${metric.tone}`}>
+            <div className="text-xs font-semibold uppercase tracking-[0.16em]">{metric.label}</div>
+            <div className="mt-2 text-3xl font-bold">
+              {isTicketSummaryLoading ? '...' : ticketStatusCounts[metric.key].toLocaleString()}
+            </div>
+            <div className="mt-1 text-xs">{metric.detail}</div>
+          </div>
+        ))}
+      </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
         {feedbackMetrics.map((metric) => (
