@@ -259,6 +259,23 @@ function App() {
     }
   }, [])
 
+  const activePageProps = useMemo(() => {
+    if (activePage === 'documents') {
+      return {
+        onRegisterHeaderAction: setHeaderAction,
+        onToast: setToastMessage,
+      }
+    }
+
+    if (activePage === 'handoff' || activePage === 'bothook' || activePage === 'users') {
+      return {
+        onToast: setToastMessage,
+      }
+    }
+
+    return {}
+  }, [activePage])
+
   if (standaloneView === 'handoff-intake') {
     return (
       <>
@@ -311,23 +328,6 @@ function App() {
     setIsAuthenticated(false)
     setToastMessage('Logged out')
   }
-
-  const activePageProps = useMemo(() => {
-    if (activePage === 'documents') {
-      return {
-        onRegisterHeaderAction: setHeaderAction,
-        onToast: setToastMessage,
-      }
-    }
-
-    if (activePage === 'handoff' || activePage === 'bothook' || activePage === 'users') {
-      return {
-        onToast: setToastMessage,
-      }
-    }
-
-    return {}
-  }, [activePage])
 
   return (
     <div className="dashboard-shell">
