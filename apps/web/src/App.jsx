@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
 import BotHookPage from './components/BotHookPage'
 import DocumentsPage from './components/DocumentsPage'
@@ -259,22 +259,17 @@ function App() {
     }
   }, [])
 
-  const activePageProps = useMemo(() => {
-    if (activePage === 'documents') {
-      return {
-        onRegisterHeaderAction: setHeaderAction,
-        onToast: setToastMessage,
-      }
-    }
-
-    if (activePage === 'handoff' || activePage === 'bothook' || activePage === 'users') {
-      return {
-        onToast: setToastMessage,
-      }
-    }
-
-    return {}
-  }, [activePage])
+  const activePageProps =
+    activePage === 'documents'
+      ? {
+          onRegisterHeaderAction: setHeaderAction,
+          onToast: setToastMessage,
+        }
+      : activePage === 'handoff' || activePage === 'bothook' || activePage === 'users'
+        ? {
+            onToast: setToastMessage,
+          }
+        : {}
 
   if (standaloneView === 'handoff-intake') {
     return (
