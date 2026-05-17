@@ -1,12 +1,9 @@
 export const navItems = [
   { key: 'documents', label: 'เอกสาร' },
-  { key: 'faq', label: 'คำถามที่พบบ่อย' },
   { key: 'handoff', label: 'กล่องข้อความส่งต่อ' },
   { key: 'satisfaction', label: 'แดชบอร์ด' },
   { key: 'analytics', label: 'รายงานวิเคราะห์' },
   { key: 'bothook', label: 'บอทฮุก' },
-  { key: 'users', label: 'ผู้ใช้และสิทธิ์' },
-  { key: 'settings', label: 'ตั้งค่า' },
 ]
 
 export const pageMeta = {
@@ -14,11 +11,6 @@ export const pageMeta = {
     title: 'เอกสาร',
     description: 'อัปโหลดและจัดการเอกสารสำหรับให้บอทค้นหาและตอบกลับได้แม่นยำขึ้น',
     action: 'อัปโหลด',
-  },
-  faq: {
-    title: 'คำถามที่พบบ่อย',
-    description: 'กำหนดคีย์เวิร์ดและคำตอบสั้นสำหรับคำถามที่พบบ่อย',
-    action: 'เพิ่มคำถาม',
   },
   handoff: {
     title: 'กล่องข้อความส่งต่อ',
@@ -35,14 +27,6 @@ export const pageMeta = {
   bothook: {
     title: 'บอทฮุก',
     description: 'ตั้งค่าการเชื่อมต่อ LINE API และทดสอบการส่งข้อความ',
-  },
-  users: {
-    title: 'ผู้ใช้และสิทธิ์',
-    description: 'กำหนดสิทธิ์เข้าถึงสำหรับทีมแอดมินและผู้แก้ไขข้อมูล',
-  },
-  settings: {
-    title: 'ตั้งค่า',
-    description: 'ตั้งค่า fallback, logging และค่าพื้นฐานของระบบ',
   },
 }
 

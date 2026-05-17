@@ -3,29 +3,23 @@ import './App.css'
 import AnalyticsPage from './components/AnalyticsPage'
 import BotHookPage from './components/BotHookPage'
 import DocumentsPage from './components/DocumentsPage'
-import FaqPage from './components/FaqPage'
 import HandoffPage from './components/HandoffPage'
 import HandoffIntakePage from './components/HandoffIntakePage'
 import PageHeader from './components/PageHeader'
 import SatisfactionPage from './components/SatisfactionPage'
 import SatisfactionVotePage from './components/SatisfactionVotePage'
-import SettingsPage from './components/SettingsPage'
 import SidebarNav from './components/SidebarNav'
 import ToastChip from './components/ToastChip'
-import UsersPage from './components/UsersPage'
 import { navItems, pageMeta } from './data/dashboardData'
 
 const LIFF_ID = import.meta.env.VITE_LIFF_ID?.trim() || ''
 
 const pageComponents = {
   documents: DocumentsPage,
-  faq: FaqPage,
   handoff: HandoffPage,
   satisfaction: SatisfactionPage,
   analytics: AnalyticsPage,
   bothook: BotHookPage,
-  users: UsersPage,
-  settings: SettingsPage,
 }
 
 function isLikelyLineClient() {
@@ -156,7 +150,7 @@ function App() {
       }
     }
 
-    if (activePage === 'faq' || activePage === 'handoff' || activePage === 'bothook') {
+    if (activePage === 'handoff' || activePage === 'bothook') {
       return {
         onToast: setToastMessage,
       }
