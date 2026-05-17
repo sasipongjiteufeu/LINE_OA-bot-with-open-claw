@@ -1,24 +1,13 @@
-import { randomUUID } from 'node:crypto';
-import {
-  access,
-  mkdir,
-  readFile,
-  readdir,
-  unlink,
-  writeFile,
-} from 'node:fs/promises';
-import { extname, join, resolve } from 'node:path';
+import { extname } from 'node:path';
 import {
   BadRequestException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Document } from './entities/document.entity';
 
-const DOCUMENT_STORAGE_DIRECTORY = resolve(
-  process.cwd(),
-  'storage',
-  'documents',
-);
 const ALLOWED_DOCUMENT_EXTENSIONS = new Set(['.pdf', '.doc', '.docx']);
 const MIME_TYPE_EXTENSION_FALLBACK: Record<string, string> = {
   'application/pdf': '.pdf',
@@ -36,20 +25,15 @@ interface UploadedDocumentFile {
   size: number;
 }
 
-interface StoredDocumentMetadata {
+export interface StoredDocumentRecord {
+  downloadPath: string;
   extension: string;
   id: string;
+  content: Buffer;
   mimeType: string;
   originalName: string;
   size: number;
-  storedFilename: string;
   uploadedAt: string;
-}
-
-export interface StoredDocumentRecord extends StoredDocumentMetadata {
-  downloadPath: string;
-  filePath: string;
-  metadataPath: string;
 }
 
 export interface PublicDocumentRecord {
@@ -64,27 +48,20 @@ export interface PublicDocumentRecord {
 
 @Injectable()
 export class DocumentsService {
+  constructor(
+    @InjectRepository(Document)
+    private readonly documentRepository: Repository<Document>,
+  ) {}
+
   async listDocuments(): Promise<PublicDocumentRecord[]> {
-    await this.ensureStorageDirectory();
+    const documents = await this.documentRepository.find({
+      order: {
+        uploadedAt: 'DESC',
+        id: 'DESC',
+      },
+    });
 
-    const fileNames = await readdir(DOCUMENT_STORAGE_DIRECTORY);
-    const metadataIds = fileNames
-      .filter((fileName) => fileName.endsWith('.json'))
-      .map((fileName) => fileName.replace(/\.json$/u, ''));
-    const documents = await Promise.all(
-      metadataIds.map(async (documentId) => {
-        try {
-          return await this.getStoredDocument(documentId);
-        } catch {
-          return null;
-        }
-      }),
-    );
-
-    return documents
-      .filter((document): document is StoredDocumentRecord => Boolean(document))
-      .sort((left, right) => right.uploadedAt.localeCompare(left.uploadedAt))
-      .map((document) => this.toPublicDocument(document));
+    return documents.map((document) => this.toPublicDocument(document));
   }
 
   async createDocument(
@@ -107,85 +84,46 @@ export class DocumentsService {
       );
     }
 
-    await this.ensureStorageDirectory();
-
-    const id = randomUUID();
-    const uploadedAt = new Date().toISOString();
-    const storedFilename = `${id}${extension}`;
-    const metadata: StoredDocumentMetadata = {
+    const document = await this.documentRepository.save({
+      content: file.buffer,
       extension,
-      id,
       mimeType: file.mimetype?.trim() || 'application/octet-stream',
       originalName: this.normalizeOriginalName(file.originalname, extension),
       size: file.size,
-      storedFilename,
-      uploadedAt,
-    };
+    });
 
-    await writeFile(
-      join(DOCUMENT_STORAGE_DIRECTORY, storedFilename),
-      file.buffer,
-    );
-    await writeFile(
-      join(DOCUMENT_STORAGE_DIRECTORY, `${id}.json`),
-      JSON.stringify(metadata, null, 2),
-      'utf8',
-    );
-
-    return this.toPublicDocument(this.toStoredDocument(metadata));
+    return this.toPublicDocument(document);
   }
 
   async getStoredDocument(id: string): Promise<StoredDocumentRecord> {
     const normalizedId = this.normalizeDocumentId(id);
+    const document = await this.documentRepository
+      .createQueryBuilder('document')
+      .addSelect('document.content')
+      .where('document.id = :id', {
+        id: normalizedId,
+      })
+      .getOne();
 
-    await this.ensureStorageDirectory();
-
-    let rawMetadata = '';
-    try {
-      rawMetadata = await readFile(
-        join(DOCUMENT_STORAGE_DIRECTORY, `${normalizedId}.json`),
-        'utf8',
-      );
-    } catch {
-      throw new NotFoundException('Document not found.');
-    }
-
-    let metadata: StoredDocumentMetadata;
-    try {
-      metadata = JSON.parse(rawMetadata) as StoredDocumentMetadata;
-    } catch {
-      throw new NotFoundException('Document metadata is invalid.');
-    }
-
-    const document = this.toStoredDocument(metadata);
-
-    try {
-      await access(document.filePath);
-    } catch {
+    if (!document) {
       throw new NotFoundException('Document file is missing.');
     }
 
-    return document;
+    return this.toStoredDocument(document);
   }
 
   async deleteDocument(id: string) {
-    const document = await this.getStoredDocument(id);
+    const normalizedId = this.normalizeDocumentId(id);
+    const result = await this.documentRepository.delete(normalizedId);
 
-    await Promise.allSettled([
-      unlink(document.filePath),
-      unlink(document.metadataPath),
-    ]);
+    if (!result.affected) {
+      throw new NotFoundException('Document not found.');
+    }
 
     return {
       deleted: true,
-      id: document.id,
+      id: normalizedId,
     };
-  }
-
-  private async ensureStorageDirectory() {
-    await mkdir(DOCUMENT_STORAGE_DIRECTORY, {
-      recursive: true,
-    });
   }
 
   private normalizeDocumentId(id?: string) {
@@ -228,28 +166,28 @@ export class DocumentsService {
     return '';
   }
 
-  private toStoredDocument(
-    metadata: StoredDocumentMetadata,
-  ): StoredDocumentRecord {
+  private toStoredDocument(document: Document): StoredDocumentRecord {
     return {
-      ...metadata,
-      downloadPath: `/documents/files/${metadata.id}`,
-      filePath: join(DOCUMENT_STORAGE_DIRECTORY, metadata.storedFilename),
-      metadataPath: join(DOCUMENT_STORAGE_DIRECTORY, `${metadata.id}.json`),
-    };
-  }
-
-  private toPublicDocument(
-    document: StoredDocumentRecord,
-  ): PublicDocumentRecord {
-    return {
-      downloadPath: document.downloadPath,
+      content: document.content,
+      downloadPath: `/documents/files/${document.id}`,
       extension: document.extension,
       id: document.id,
       mimeType: document.mimeType,
       originalName: document.originalName,
       size: document.size,
-      uploadedAt: document.uploadedAt,
+      uploadedAt: document.uploadedAt.toISOString(),
+    };
+  }
+
+  private toPublicDocument(document: Document): PublicDocumentRecord {
+    return {
+      downloadPath: `/documents/files/${document.id}`,
+      extension: document.extension,
+      id: document.id,
+      mimeType: document.mimeType,
+      originalName: document.originalName,
+      size: document.size,
+      uploadedAt: document.uploadedAt.toISOString(),
     };
   }
 }

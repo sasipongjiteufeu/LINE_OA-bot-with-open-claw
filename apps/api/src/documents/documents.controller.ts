@@ -1,4 +1,3 @@
-import { createReadStream } from 'node:fs';
 import {
   Controller,
   Delete,
@@ -60,6 +59,6 @@ export class DocumentsController {
     response.type(document.mimeType || 'application/octet-stream');
     response.attachment(document.originalName);
 
-    return new StreamableFile(createReadStream(document.filePath));
+    return new StreamableFile(document.content);
   }
 }

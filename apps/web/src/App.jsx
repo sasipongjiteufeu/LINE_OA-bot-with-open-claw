@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
-import AnalyticsPage from './components/AnalyticsPage'
 import BotHookPage from './components/BotHookPage'
 import DocumentsPage from './components/DocumentsPage'
 import HandoffPage from './components/HandoffPage'
@@ -18,7 +17,6 @@ const pageComponents = {
   documents: DocumentsPage,
   handoff: HandoffPage,
   satisfaction: SatisfactionPage,
-  analytics: AnalyticsPage,
   bothook: BotHookPage,
 }
 

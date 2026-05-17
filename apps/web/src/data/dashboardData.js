@@ -2,7 +2,6 @@ export const navItems = [
   { key: 'documents', label: 'เอกสาร' },
   { key: 'handoff', label: 'กล่องข้อความส่งต่อ' },
   { key: 'satisfaction', label: 'แดชบอร์ด' },
-  { key: 'analytics', label: 'รายงานวิเคราะห์' },
   { key: 'bothook', label: 'บอทฮุก' },
 ]
 
@@ -19,10 +18,6 @@ export const pageMeta = {
   satisfaction: {
     title: 'แดชบอร์ด',
     description: 'สรุปผลตอบรับของผู้ใช้งานจากคะแนนและรีแอ็กชัน',
-  },
-  analytics: {
-    title: 'รายงานวิเคราะห์',
-    description: 'มุมมองภาพรวมของการใช้งานบอทแบบ MVP',
   },
   bothook: {
     title: 'บอทฮุก',
