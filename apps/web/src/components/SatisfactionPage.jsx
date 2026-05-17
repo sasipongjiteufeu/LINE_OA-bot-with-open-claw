@@ -55,6 +55,80 @@ function formatDateTime(value) {
   }
 }
 
+function escapePdfText(value) {
+  return String(value ?? '')
+    .replace(/[^\x20-\x7e]/g, '?')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)')
+}
+
+function wrapPdfLine(value, maxLength = 88) {
+  const words = String(value ?? '').split(/\s+/)
+  const lines = []
+  let currentLine = ''
+
+  words.forEach((word) => {
+    const nextLine = currentLine ? `${currentLine} ${word}` : word
+
+    if (nextLine.length > maxLength && currentLine) {
+      lines.push(currentLine)
+      currentLine = word
+      return
+    }
+
+    currentLine = nextLine
+  })
+
+  if (currentLine) {
+    lines.push(currentLine)
+  }
+
+  return lines.length ? lines : ['']
+}
+
+function buildDashboardPdf(lines) {
+  const pageHeight = 842
+  const pageWidth = 595
+  const marginLeft = 48
+  const marginTop = 56
+  const lineHeight = 16
+  const contentLines = lines.flatMap((line) => wrapPdfLine(line))
+  const pageContent = contentLines
+    .slice(0, 45)
+    .map((line, index) => {
+      const y = pageHeight - marginTop - index * lineHeight
+      return `BT /F1 10 Tf ${marginLeft} ${y} Td (${escapePdfText(line)}) Tj ET`
+    })
+    .join('\n')
+
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${contentLines.length ? pageContent.length : 0} >>\nstream\n${pageContent}\nendstream`,
+  ]
+
+  let pdf = '%PDF-1.4\n'
+  const offsets = [0]
+
+  objects.forEach((object, index) => {
+    offsets.push(pdf.length)
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`
+  })
+
+  const xrefStart = pdf.length
+  pdf += `xref\n0 ${objects.length + 1}\n`
+  pdf += '0000000000 65535 f \n'
+  offsets.slice(1).forEach((offset) => {
+    pdf += `${String(offset).padStart(10, '0')} 00000 n \n`
+  })
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`
+
+  return new Blob([pdf], { type: 'application/pdf' })
+}
+
 function SatisfactionPage() {
   const [report, setReport] = useState(null)
   const [errorMessage, setErrorMessage] = useState('')
@@ -158,14 +232,36 @@ function SatisfactionPage() {
   ]
 
   function handleDateChange(field, value) {
-    setDateFilters((current) => ({
-      ...current,
-      [field]: value,
-    }))
+    setDateFilters((current) => {
+      if (field === 'from' && current.to && value && current.to < value) {
+        return {
+          from: value,
+          to: value,
+        }
+      }
+
+      if (field === 'to' && current.from && value && value < current.from) {
+        return {
+          ...current,
+          to: current.from,
+        }
+      }
+
+      return {
+        ...current,
+        [field]: value,
+      }
+    })
   }
 
   function handleApplyFilters(event) {
     event.preventDefault()
+
+    if (dateFilters.from && dateFilters.to && dateFilters.to < dateFilters.from) {
+      setErrorMessage('To date cannot be earlier than from date.')
+      return
+    }
+
     loadReport({ filters: dateFilters })
   }
 
@@ -189,6 +285,52 @@ function SatisfactionPage() {
     } catch {
       setErrorMessage('Cannot copy the vote URL from this browser.')
     }
+  }
+
+  function handleExportPdf() {
+    if (!report) {
+      setErrorMessage('Load the dashboard before exporting PDF.')
+      return
+    }
+
+    const exportedAt = new Intl.DateTimeFormat('en', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date())
+    const fromLabel = dateFilters.from || 'All'
+    const toLabel = dateFilters.to || 'All'
+    const pdfLines = [
+      'Dashboard Report',
+      `Exported: ${exportedAt}`,
+      `Date range: ${fromLabel} to ${toLabel}`,
+      '',
+      `Votes Sent: ${total}`,
+      `Tickets: ${ticketCount}`,
+      `IDs Sent: ${senderIdCount}`,
+      `Average Rating: ${averageRating ? averageRating.toFixed(2) : '0.00'} / 5`,
+      `Positive Rating: ${positivePercent}% rated 4-5`,
+      '',
+      'Rating Distribution',
+      ...[5, 4, 3, 2, 1].map((score) => `${score} star: ${distribution[score] || 0}`),
+      '',
+      'Recent Feedback',
+      ...recentFeedback.slice(0, 12).map((item) => {
+        const reference = item.reference || '-'
+        const comment = item.comment || '-'
+        return `${formatDateTime(item.createdAt)} | ${item.rating}/5 | ${reference} | ${comment}`
+      }),
+    ]
+
+    const blob = buildDashboardPdf(pdfLines)
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    const suffix = `${dateFilters.from || 'all'}-${dateFilters.to || 'all'}`
+    link.href = url
+    link.download = `dashboard-report-${suffix}.pdf`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
   }
 
   return (
@@ -230,6 +372,7 @@ function SatisfactionPage() {
             <input
               type="date"
               value={dateFilters.from}
+              max={dateFilters.to || undefined}
               onChange={(event) => handleDateChange('from', event.target.value)}
               className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
             />
@@ -242,6 +385,7 @@ function SatisfactionPage() {
             <input
               type="date"
               value={dateFilters.to}
+              min={dateFilters.from || undefined}
               onChange={(event) => handleDateChange('to', event.target.value)}
               className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
             />
@@ -261,6 +405,14 @@ function SatisfactionPage() {
               className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
             >
               Clear
+            </button>
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              disabled={isLoading || !report}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+            >
+              Export PDF
             </button>
           </div>
         </div>
