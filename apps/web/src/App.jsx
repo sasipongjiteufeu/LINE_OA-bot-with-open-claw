@@ -306,6 +306,12 @@ function App() {
     }
   }
 
+  function handleLogout() {
+    window.localStorage.removeItem(AUTH_STORAGE_KEY)
+    setIsAuthenticated(false)
+    setToastMessage('Logged out')
+  }
+
   const activePageProps = useMemo(() => {
     if (activePage === 'documents') {
       return {
@@ -335,7 +341,7 @@ function App() {
       </aside>
 
       <main className="dashboard-main">
-        <PageHeader page={page} onAction={handleHeaderAction} />
+        <PageHeader page={page} onAction={handleHeaderAction} onLogout={handleLogout} />
         <div className="space-y-6">
           <ActivePage {...activePageProps} />
         </div>

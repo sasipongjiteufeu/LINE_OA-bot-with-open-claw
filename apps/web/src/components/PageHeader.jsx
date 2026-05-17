@@ -1,4 +1,4 @@
-function PageHeader({ page, onAction }) {
+function PageHeader({ page, onAction, onLogout }) {
   return (
     <header className="dashboard-header">
       <div>
@@ -6,15 +6,24 @@ function PageHeader({ page, onAction }) {
         <p className="mt-2 text-sm text-slate-600">{page.description}</p>
       </div>
 
-      {page.action ? (
+      <div className="flex flex-wrap justify-end gap-2">
+        {page.action ? (
+          <button
+            type="button"
+            onClick={onAction}
+            className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+          >
+            + {page.action}
+          </button>
+        ) : null}
         <button
           type="button"
-          onClick={onAction}
-          className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+          onClick={onLogout}
+          className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
         >
-          + {page.action}
+          Log out
         </button>
-      ) : null}
+      </div>
     </header>
   )
 }
