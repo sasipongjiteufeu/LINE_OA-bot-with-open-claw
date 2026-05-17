@@ -53,7 +53,7 @@ function formatDateTime(value) {
   }
 }
 
-async function handoffRequest(path, { method = 'GET', body } = {}) {
+async function handoffRequest(path, { method = 'POST', body } = {}) {
   let response
 
   try {
@@ -117,7 +117,7 @@ function HandoffPage({ onToast = () => {} }) {
       }
 
       try {
-        const nextTickets = await handoffRequest('/handoff/tickets')
+        const nextTickets = await handoffRequest('/handoff/tickets/list')
 
         if (!isMounted) {
           return
@@ -241,7 +241,7 @@ function HandoffPage({ onToast = () => {} }) {
     setIsRefreshing(true)
 
     try {
-      const nextTickets = await handoffRequest('/handoff/tickets')
+      const nextTickets = await handoffRequest('/handoff/tickets/list')
       const normalizedTickets = Array.isArray(nextTickets) ? nextTickets : []
       setTickets(normalizedTickets)
       setSelectedTicketId((currentId) => {
@@ -356,7 +356,7 @@ function HandoffPage({ onToast = () => {} }) {
       })
 
       const [nextTickets, nextMessages] = await Promise.all([
-        handoffRequest('/handoff/tickets'),
+        handoffRequest('/handoff/tickets/list'),
         handoffRequest(`/handoff/tickets/${selectedTicket.id}/messages`),
       ])
 

@@ -48,12 +48,19 @@ function getTicketStatusCounts(tickets = []) {
   )
 }
 
-async function dashboardRequest(path) {
+async function dashboardRequest(path, { body } = {}) {
   let response
 
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
-      headers: API_REQUEST_HEADERS,
+      method: 'POST',
+      headers: body
+        ? {
+            'Content-Type': 'application/json',
+            ...API_REQUEST_HEADERS,
+          }
+        : API_REQUEST_HEADERS,
+      body: body ? JSON.stringify(body) : undefined,
     })
   } catch {
     throw new Error(`ไม่สามารถเชื่อมต่อ API ที่ ${API_BASE_URL}`)
@@ -195,19 +202,11 @@ function SatisfactionPage() {
     return `${window.location.origin}${window.location.pathname}?view=satisfaction-vote`
   }, [])
 
-  function getReportPath(filters = dateFilters) {
-    const searchParams = new URLSearchParams()
-
-    if (filters.from) {
-      searchParams.set('from', filters.from)
+  function getReportBody(filters = dateFilters) {
+    return {
+      ...(filters.from ? { from: filters.from } : {}),
+      ...(filters.to ? { to: filters.to } : {}),
     }
-
-    if (filters.to) {
-      searchParams.set('to', filters.to)
-    }
-
-    const query = searchParams.toString()
-    return query ? `/satisfaction/report?${query}` : '/satisfaction/report'
   }
 
   async function loadReport({ silent = false, filters = dateFilters } = {}) {
@@ -218,7 +217,9 @@ function SatisfactionPage() {
     }
 
     try {
-      const nextReport = await dashboardRequest(getReportPath(filters))
+      const nextReport = await dashboardRequest('/satisfaction/report', {
+        body: getReportBody(filters),
+      })
       setReport(nextReport)
       setErrorMessage('')
     } catch (error) {
@@ -237,7 +238,7 @@ function SatisfactionPage() {
     }
 
     try {
-      const nextTickets = await dashboardRequest('/handoff/tickets')
+      const nextTickets = await dashboardRequest('/handoff/tickets/list')
       const normalizedTickets = Array.isArray(nextTickets) ? nextTickets : []
       setTicketStatusCounts(getTicketStatusCounts(normalizedTickets))
       setTicketSummaryError('')
@@ -259,7 +260,9 @@ function SatisfactionPage() {
 
     async function loadInitialReport() {
       try {
-        const nextReport = await dashboardRequest(getReportPath())
+        const nextReport = await dashboardRequest('/satisfaction/report', {
+          body: getReportBody(),
+        })
 
         if (!isMounted) {
           return
@@ -290,7 +293,7 @@ function SatisfactionPage() {
 
     async function loadInitialTicketSummary() {
       try {
-        const nextTickets = await dashboardRequest('/handoff/tickets')
+        const nextTickets = await dashboardRequest('/handoff/tickets/list')
 
         if (!isMounted) {
           return

@@ -119,12 +119,12 @@ export class AppController {
     };
   }
 
-  @Get('line/recipients')
+  @Post('line/recipients')
   getLineRecipients() {
     return this.appService.getRecentLineRecipients();
   }
 
-  @Get('line/config')
+  @Post('line/config')
   getLineConfig() {
     return this.appService.getLineConfig();
   }

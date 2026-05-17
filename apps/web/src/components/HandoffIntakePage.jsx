@@ -12,7 +12,7 @@ const LIFF_SDK_URL = 'https://static.line-scdn.net/liff/edge/2/sdk.js'
 
 let liffSdkPromise
 
-async function handoffRequest(path, { method = 'GET', body } = {}) {
+async function handoffRequest(path, { method = 'POST', body } = {}) {
   let response
 
   try {

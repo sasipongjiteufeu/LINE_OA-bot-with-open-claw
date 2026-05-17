@@ -12,7 +12,7 @@ const EMPTY_FORM = {
   username: '',
 }
 
-async function loginRequest(path, { method = 'GET', body } = {}) {
+async function loginRequest(path, { method = 'POST', body } = {}) {
   let response
 
   try {
@@ -86,7 +86,7 @@ function UsersPage({ onToast = () => {} }) {
       setIsLoading(true)
 
       try {
-        const data = await loginRequest('/login')
+        const data = await loginRequest('/login/list')
         if (!isMounted) return
 
         setUsers(Array.isArray(data) ? data : [])

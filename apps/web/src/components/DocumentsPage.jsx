@@ -9,7 +9,7 @@ const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
   : {}
 const ACCEPTED_DOCUMENT_TYPES = '.pdf,.doc,.docx'
 
-async function documentRequest(path, { method = 'GET', body } = {}) {
+async function documentRequest(path, { method = 'POST', body } = {}) {
   let response
 
   try {
@@ -99,7 +99,7 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
       setIsLoading(true)
 
       try {
-        const data = await documentRequest('/documents')
+        const data = await documentRequest('/documents/list')
         if (!isMounted) {
           return
         }

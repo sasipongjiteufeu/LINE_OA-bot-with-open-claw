@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
 import { HandoffService } from './handoff.service';
 import type {
   CreateHandoffTicketInput,
@@ -9,7 +9,7 @@ import type {
 export class HandoffController {
   constructor(private readonly handoffService: HandoffService) {}
 
-  @Get('tickets')
+  @Post('tickets/list')
   listTickets() {
     return this.handoffService.listTickets();
   }
@@ -19,7 +19,7 @@ export class HandoffController {
     return this.handoffService.createTicket(body);
   }
 
-  @Get('tickets/:id/messages')
+  @Post('tickets/:id/messages')
   listTicketMessages(@Param('id', ParseIntPipe) id: number) {
     return this.handoffService.listTicketMessages(id);
   }

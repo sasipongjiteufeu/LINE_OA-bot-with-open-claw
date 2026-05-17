@@ -8,7 +8,7 @@ const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
   ? { 'ngrok-skip-browser-warning': '1' }
   : {}
 
-async function satisfactionRequest(path, { method = 'GET', body } = {}) {
+async function satisfactionRequest(path, { method = 'POST', body } = {}) {
   let response
 
   try {

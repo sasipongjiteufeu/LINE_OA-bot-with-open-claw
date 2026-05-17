@@ -27,7 +27,7 @@ interface UploadedDocumentFile {
 export class DocumentsController {
   constructor(private readonly documentsService: DocumentsService) {}
 
-  @Get()
+  @Post('list')
   listDocuments() {
     return this.documentsService.listDocuments();
   }
