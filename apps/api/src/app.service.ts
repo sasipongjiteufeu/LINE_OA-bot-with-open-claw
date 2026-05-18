@@ -73,6 +73,11 @@ interface LineUserProfileResponse {
   statusMessage?: string;
 }
 
+interface HandoffCaptureResult {
+  captured: boolean;
+  shouldForwardToBotnoi: boolean;
+}
+
 export interface SendLineTestMessageResult {
   to: string;
   message: string;
@@ -200,6 +205,7 @@ export class AppService {
 
   async receiveLineWebhook(input: LineWebhookInput = {}, lineSignature = '') {
     const events = Array.isArray(input.events) ? input.events : [];
+    const botnoiEvents: LineWebhookEvent[] = [];
     let capturedRecipientCount = 0;
     let capturedHandoffMessageCount = 0;
 
@@ -209,14 +215,20 @@ export class AppService {
         capturedRecipientCount += 1;
       }
 
-      if (await this.captureHandoffMessage(event)) {
+      const handoffCapture = await this.captureHandoffMessage(event);
+
+      if (handoffCapture.captured) {
         capturedHandoffMessageCount += 1;
+      }
+
+      if (handoffCapture.shouldForwardToBotnoi) {
+        botnoiEvents.push(event);
       }
     }
 
     const forwardedBotnoiEventCount = await this.forwardWebhookEventsToBotnoi(
       input,
-      events,
+      botnoiEvents,
       lineSignature,
     );
 
@@ -393,16 +405,29 @@ export class AppService {
     return record;
   }
 
-  private async captureHandoffMessage(event: LineWebhookEvent) {
+  private async captureHandoffMessage(event: LineWebhookEvent): Promise<HandoffCaptureResult> {
     const text = event.message?.type === 'text' ? event.message.text?.trim() : '';
     const lineUserId = event.source?.userId?.trim();
 
-    if (event.type !== 'message' || !text || !lineUserId) {
-      return false;
+    if (event.type !== 'message' || !lineUserId) {
+      return {
+        captured: false,
+        shouldForwardToBotnoi: true,
+      };
     }
 
     if (!(await this.handoffService.hasActiveHumanHandoff(lineUserId))) {
-      return false;
+      return {
+        captured: false,
+        shouldForwardToBotnoi: true,
+      };
+    }
+
+    if (!text) {
+      return {
+        captured: false,
+        shouldForwardToBotnoi: false,
+      };
     }
 
     const profile = await this.getLineUserProfile(lineUserId);
@@ -415,7 +440,10 @@ export class AppService {
       sourceType: 'line_webhook',
     });
 
-    return true;
+    return {
+      captured: true,
+      shouldForwardToBotnoi: false,
+    };
   }
 
   private inferSourceType(source: LineWebhookSource) {

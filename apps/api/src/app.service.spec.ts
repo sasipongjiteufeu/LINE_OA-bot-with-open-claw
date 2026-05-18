@@ -347,6 +347,85 @@ describe('AppService', () => {
     });
   });
 
+  it('does not forward LINE user messages to Botnoi while handoff is active', async () => {
+    process.env.BOTNOI_WEBHOOK_URL = 'https://botnoi.example/webhook';
+    const handoffService = createHandoffService();
+    handoffService.hasActiveHumanHandoff.mockResolvedValue(true);
+    const fetchMock = jest.fn().mockResolvedValue(new Response('', { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    const service = new AppService(createLineConfigRepository() as any, handoffService as any);
+    const result = await service.receiveLineWebhook({
+      events: [
+        {
+          type: 'message',
+          source: {
+            type: 'user',
+            userId: 'U1234567890',
+          },
+          message: {
+            type: 'text',
+            text: 'admin should handle this',
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      capturedHandoffMessageCount: 1,
+      forwardedBotnoiEventCount: 0,
+      botnoiConfigured: true,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('forwards LINE user messages to Botnoi when no active handoff ticket exists', async () => {
+    process.env.BOTNOI_WEBHOOK_URL = 'https://botnoi.example/webhook';
+    const fetchMock = jest.fn().mockResolvedValue(new Response('', { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      createHandoffService() as any,
+    );
+    const result = await service.receiveLineWebhook({
+      destination: 'line-destination',
+      events: [
+        {
+          type: 'message',
+          source: {
+            type: 'user',
+            userId: 'U1234567890',
+          },
+          message: {
+            type: 'text',
+            text: 'bot can handle this',
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      capturedHandoffMessageCount: 0,
+      forwardedBotnoiEventCount: 1,
+      botnoiConfigured: true,
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://botnoi.example/webhook',
+      expect.objectContaining({
+        method: 'POST',
+      }),
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      destination: 'line-destination',
+      events: [
+        expect.objectContaining({
+          type: 'message',
+        }),
+      ],
+    });
+  });
+
   it('ignores incoming LINE text when there is no active handoff ticket', async () => {
     const handoffService = createHandoffService();
     const service = new AppService(createLineConfigRepository() as any, handoffService as any);
