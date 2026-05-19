@@ -9,7 +9,10 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Req,
 } from '@nestjs/common';
+import type { RawBodyRequest } from '@nestjs/common';
+import type { Request } from 'express';
 import { AppService } from './app.service';
 import { HandoffService } from './handoff/handoff.service';
 
@@ -82,8 +85,13 @@ export class AppController {
   receiveLineWebhook(
     @Body() body: ReceiveLineWebhookBody = {},
     @Headers('x-line-signature') lineSignature?: string,
+    @Req() request?: RawBodyRequest<Request>,
   ) {
-    return this.appService.receiveLineWebhook(body, lineSignature);
+    return this.appService.receiveLineWebhook(
+      body,
+      lineSignature,
+      request?.rawBody,
+    );
   }
 
   @Post('handoff/tickets/:id/reply')
@@ -99,7 +107,9 @@ export class AppController {
     }
 
     if (!ticket.lineUserId) {
-      throw new BadRequestException('This ticket does not include a LINE user ID.');
+      throw new BadRequestException(
+        'This ticket does not include a LINE user ID.',
+      );
     }
 
     const lineResult = await this.appService.sendLineTestMessage({

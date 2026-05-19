@@ -43,7 +43,10 @@ describe('AppService', () => {
       },
     ]);
 
-    const service = new AppService(repository as any, createHandoffService() as any);
+    const service = new AppService(
+      repository as any,
+      createHandoffService() as any,
+    );
 
     await expect(service.getLineConfig()).resolves.toMatchObject({
       channelId: '2000123456',
@@ -93,7 +96,10 @@ describe('AppService', () => {
         },
       ]);
 
-    const service = new AppService(repository as any, createHandoffService() as any);
+    const service = new AppService(
+      repository as any,
+      createHandoffService() as any,
+    );
     const result = await service.updateLineConfig({
       channelId: 'new-channel',
       channelSecret: 'new-secret',
@@ -118,7 +124,9 @@ describe('AppService', () => {
 
   it('sends a test message with the env access token', async () => {
     process.env.LINE_CHANNEL_ACCESS_TOKEN = 'env-access-token';
-    const fetchMock = jest.fn().mockResolvedValue(new Response('', { status: 200 }));
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(new Response('', { status: 200 }));
     global.fetch = fetchMock as typeof fetch;
 
     const service = new AppService(
@@ -175,7 +183,10 @@ describe('AppService', () => {
       .mockResolvedValueOnce(new Response('', { status: 200 }));
     global.fetch = fetchMock as typeof fetch;
 
-    const service = new AppService(repository as any, createHandoffService() as any);
+    const service = new AppService(
+      repository as any,
+      createHandoffService() as any,
+    );
     const result = await service.sendLineTestMessage({
       to: 'U1234567890',
       message: 'hello from issued token',
@@ -265,7 +276,10 @@ describe('AppService', () => {
   it('captures webhook recipient ids for later lookup', async () => {
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
     const handoffService = createHandoffService();
-    const service = new AppService(createLineConfigRepository() as any, handoffService as any);
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      handoffService as any,
+    );
 
     const result = await service.receiveLineWebhook({
       events: [
@@ -317,7 +331,10 @@ describe('AppService', () => {
   it('stores incoming LINE text messages in handoff', async () => {
     const handoffService = createHandoffService();
     handoffService.hasActiveHumanHandoff.mockResolvedValue(true);
-    const service = new AppService(createLineConfigRepository() as any, handoffService as any);
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      handoffService as any,
+    );
 
     const result = await service.receiveLineWebhook({
       events: [
@@ -351,10 +368,15 @@ describe('AppService', () => {
     process.env.BOTNOI_WEBHOOK_URL = 'https://botnoi.example/webhook';
     const handoffService = createHandoffService();
     handoffService.hasActiveHumanHandoff.mockResolvedValue(true);
-    const fetchMock = jest.fn().mockResolvedValue(new Response('', { status: 200 }));
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(new Response('', { status: 200 }));
     global.fetch = fetchMock as typeof fetch;
 
-    const service = new AppService(createLineConfigRepository() as any, handoffService as any);
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      handoffService as any,
+    );
     const result = await service.receiveLineWebhook({
       events: [
         {
@@ -381,7 +403,9 @@ describe('AppService', () => {
 
   it('forwards LINE user messages to Botnoi when no active handoff ticket exists', async () => {
     process.env.BOTNOI_WEBHOOK_URL = 'https://botnoi.example/webhook';
-    const fetchMock = jest.fn().mockResolvedValue(new Response('', { status: 200 }));
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(new Response('', { status: 200 }));
     global.fetch = fetchMock as typeof fetch;
 
     const service = new AppService(
@@ -426,9 +450,119 @@ describe('AppService', () => {
     });
   });
 
+  it('forwards the original raw LINE webhook body and signature when all events go to Botnoi', async () => {
+    process.env.BOTNOI_WEBHOOK_URL = 'https://botnoi.example/webhook';
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(new Response('', { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+    const rawBody = Buffer.from(
+      '{"destination":"line-destination","events":[{"type":"message","source":{"type":"user","userId":"U1234567890"},"message":{"type":"text","text":"bot can handle this"}}]}',
+    );
+
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      createHandoffService() as any,
+    );
+
+    await service.receiveLineWebhook(
+      {
+        destination: 'line-destination',
+        events: [
+          {
+            type: 'message',
+            source: {
+              type: 'user',
+              userId: 'U1234567890',
+            },
+            message: {
+              type: 'text',
+              text: 'bot can handle this',
+            },
+          },
+        ],
+      },
+      'line-signature',
+      rawBody,
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://botnoi.example/webhook',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          'x-line-signature': 'line-signature',
+        }),
+        body: rawBody.toString('utf8'),
+      }),
+    );
+  });
+
+  it('does not forward the LINE signature when the Botnoi body is filtered', async () => {
+    process.env.BOTNOI_WEBHOOK_URL = 'https://botnoi.example/webhook';
+    const handoffService = createHandoffService();
+    handoffService.hasActiveHumanHandoff.mockResolvedValue(true);
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(new Response('', { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      handoffService as any,
+    );
+
+    await service.receiveLineWebhook(
+      {
+        destination: 'line-destination',
+        events: [
+          {
+            type: 'message',
+            source: {
+              type: 'user',
+              userId: 'U1234567890',
+            },
+            message: {
+              type: 'text',
+              text: 'admin should handle this',
+            },
+          },
+          {
+            type: 'join',
+            source: {
+              type: 'group',
+              groupId: 'C1234567890',
+            },
+          },
+        ],
+      },
+      'line-signature',
+      Buffer.from('original-line-body'),
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://botnoi.example/webhook',
+      expect.objectContaining({
+        headers: expect.not.objectContaining({
+          'x-line-signature': 'line-signature',
+        }),
+      }),
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      destination: 'line-destination',
+      events: [
+        expect.objectContaining({
+          type: 'join',
+        }),
+      ],
+    });
+  });
+
   it('ignores incoming LINE text when there is no active handoff ticket', async () => {
     const handoffService = createHandoffService();
-    const service = new AppService(createLineConfigRepository() as any, handoffService as any);
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      handoffService as any,
+    );
 
     const result = await service.receiveLineWebhook({
       events: [
@@ -449,7 +583,9 @@ describe('AppService', () => {
     expect(result).toMatchObject({
       capturedHandoffMessageCount: 0,
     });
-    expect(handoffService.hasActiveHumanHandoff).toHaveBeenCalledWith('U1234567890');
+    expect(handoffService.hasActiveHumanHandoff).toHaveBeenCalledWith(
+      'U1234567890',
+    );
     expect(handoffService.receiveUserLineMessage).not.toHaveBeenCalled();
   });
 

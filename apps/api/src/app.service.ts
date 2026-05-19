@@ -99,7 +99,10 @@ export interface LineRecipientRecord {
 @Injectable()
 export class AppService {
   private readonly logger = new Logger(AppService.name);
-  private readonly recentLineRecipients = new Map<string, LineRecipientRecord>();
+  private readonly recentLineRecipients = new Map<
+    string,
+    LineRecipientRecord
+  >();
 
   constructor(
     @InjectRepository(LineConfig)
@@ -116,12 +119,20 @@ export class AppService {
   }
 
   async updateLineConfig(input: UpdateLineConfigInput = {}) {
-    const hasChannelId = Object.prototype.hasOwnProperty.call(input, 'channelId');
-    const hasChannelSecret = Object.prototype.hasOwnProperty.call(input, 'channelSecret');
+    const hasChannelId = Object.prototype.hasOwnProperty.call(
+      input,
+      'channelId',
+    );
+    const hasChannelSecret = Object.prototype.hasOwnProperty.call(
+      input,
+      'channelSecret',
+    );
     const channelId = input.channelId?.trim();
     const channelSecret = input.channelSecret?.trim();
     const storedConfig = await this.getStoredLineConfig();
-    const nextChannelId = hasChannelId ? channelId || '' : storedConfig?.channelId || '';
+    const nextChannelId = hasChannelId
+      ? channelId || ''
+      : storedConfig?.channelId || '';
     const nextChannelSecret = hasChannelSecret
       ? channelSecret || ''
       : storedConfig?.channelSecret || '';
@@ -151,9 +162,12 @@ export class AppService {
 
   async issueLineAccessToken(input: IssueLineAccessTokenInput = {}) {
     const storedConfig = await this.getStoredLineConfig();
-    const channelId = this.normalizeLineValue(input.channelId) || storedConfig?.channelId || '';
+    const channelId =
+      this.normalizeLineValue(input.channelId) || storedConfig?.channelId || '';
     const channelSecret =
-      this.normalizeLineValue(input.channelSecret) || storedConfig?.channelSecret || '';
+      this.normalizeLineValue(input.channelSecret) ||
+      storedConfig?.channelSecret ||
+      '';
 
     if (!channelId || !channelSecret) {
       throw new BadRequestException(
@@ -191,7 +205,9 @@ export class AppService {
         data.error ||
         `LINE API returned status ${response.status}`;
 
-      throw new BadRequestException(`Failed to issue LINE access token: ${detail}`);
+      throw new BadRequestException(
+        `Failed to issue LINE access token: ${detail}`,
+      );
     }
 
     return {
@@ -203,7 +219,11 @@ export class AppService {
     };
   }
 
-  async receiveLineWebhook(input: LineWebhookInput = {}, lineSignature = '') {
+  async receiveLineWebhook(
+    input: LineWebhookInput = {},
+    lineSignature = '',
+    rawBody?: Buffer,
+  ) {
     const events = Array.isArray(input.events) ? input.events : [];
     const botnoiEvents: LineWebhookEvent[] = [];
     let capturedRecipientCount = 0;
@@ -230,6 +250,8 @@ export class AppService {
       input,
       botnoiEvents,
       lineSignature,
+      rawBody,
+      botnoiEvents.length === events.length,
     );
 
     return {
@@ -248,12 +270,16 @@ export class AppService {
       .slice(0, 20);
   }
 
-  async sendLineTestMessage( input: SendLineTestMessageInput = {},): Promise<SendLineTestMessageResult> {
+  async sendLineTestMessage(
+    input: SendLineTestMessageInput = {},
+  ): Promise<SendLineTestMessageResult> {
     const to = input.to?.trim();
     const message = input.message?.trim();
 
     if (!to) {
-      throw new BadRequestException('Recipient LINE user, group, or room id is required.');
+      throw new BadRequestException(
+        'Recipient LINE user, group, or room id is required.',
+      );
     }
 
     if (!message) {
@@ -309,7 +335,9 @@ export class AppService {
         }),
       });
     } catch {
-      throw new ServiceUnavailableException('Cannot connect to LINE Messaging API.');
+      throw new ServiceUnavailableException(
+        'Cannot connect to LINE Messaging API.',
+      );
     }
 
     const rawBody = await response.text();
@@ -328,15 +356,21 @@ export class AppService {
       const detailMessages =
         data?.details
           ?.map((detail) =>
-            [detail.property?.trim(), detail.message?.trim()].filter(Boolean).join(': '),
+            [detail.property?.trim(), detail.message?.trim()]
+              .filter(Boolean)
+              .join(': '),
           )
           .filter(Boolean) ?? [];
-      const detail = [data?.message?.trim(), ...detailMessages].filter(Boolean).join(' | ');
+      const detail = [data?.message?.trim(), ...detailMessages]
+        .filter(Boolean)
+        .join(' | ');
       const normalizedDetail = detail.toLowerCase();
       const authHint =
-        normalizedDetail.includes('authentication failed') && accessTokenSource === 'env'
+        normalizedDetail.includes('authentication failed') &&
+        accessTokenSource === 'env'
           ? ' The API used LINE_CHANNEL_ACCESS_TOKEN from the server environment, and LINE rejected it. Clear or replace that env token, or send with current Channel ID and Channel Secret.'
-          : normalizedDetail.includes('authentication failed') && accessTokenSource === 'issued'
+          : normalizedDetail.includes('authentication failed') &&
+              accessTokenSource === 'issued'
             ? ' LINE rejected the newly issued token. Confirm the Channel ID and Channel Secret belong to the correct Messaging API channel.'
             : '';
 
@@ -394,7 +428,10 @@ export class AppService {
       this.recentLineRecipients.clear();
 
       for (const recipient of limitedRecipients) {
-        this.recentLineRecipients.set(`${recipient.sourceType}:${recipient.recipientId}`, recipient);
+        this.recentLineRecipients.set(
+          `${recipient.sourceType}:${recipient.recipientId}`,
+          recipient,
+        );
       }
     }
 
@@ -405,8 +442,11 @@ export class AppService {
     return record;
   }
 
-  private async captureHandoffMessage(event: LineWebhookEvent): Promise<HandoffCaptureResult> {
-    const text = event.message?.type === 'text' ? event.message.text?.trim() : '';
+  private async captureHandoffMessage(
+    event: LineWebhookEvent,
+  ): Promise<HandoffCaptureResult> {
+    const text =
+      event.message?.type === 'text' ? event.message.text?.trim() : '';
     const lineUserId = event.source?.userId?.trim();
 
     if (event.type !== 'message' || !lineUserId) {
@@ -497,7 +537,9 @@ export class AppService {
       return (await response.json()) as LineUserProfileResponse;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
-      this.logger.warn(`Cannot load LINE profile for ${lineUserId}: ${message}`);
+      this.logger.warn(
+        `Cannot load LINE profile for ${lineUserId}: ${message}`,
+      );
       return null;
     }
   }
@@ -506,6 +548,8 @@ export class AppService {
     input: LineWebhookInput,
     events: LineWebhookEvent[],
     lineSignature: string,
+    rawBody: Buffer | undefined,
+    canUseOriginalBody: boolean,
   ) {
     const botnoiWebhookUrl = this.getBotnoiWebhookUrl();
 
@@ -513,15 +557,18 @@ export class AppService {
       return 0;
     }
 
-    const forwardBody = {
-      ...input,
-      events,
-    };
+    const forwardBody =
+      canUseOriginalBody && rawBody
+        ? rawBody.toString('utf8')
+        : JSON.stringify({
+            ...input,
+            events,
+          });
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
 
-    if (lineSignature.trim()) {
+    if (lineSignature.trim() && canUseOriginalBody && rawBody) {
       headers['x-line-signature'] = lineSignature.trim();
     }
 
@@ -529,7 +576,7 @@ export class AppService {
       const response = await fetch(botnoiWebhookUrl, {
         method: 'POST',
         headers,
-        body: JSON.stringify(forwardBody),
+        body: forwardBody,
       });
 
       if (!response.ok) {
@@ -542,7 +589,9 @@ export class AppService {
       return events.length;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
-      this.logger.warn(`Cannot forward LINE webhook events to Botnoi: ${message}`);
+      this.logger.warn(
+        `Cannot forward LINE webhook events to Botnoi: ${message}`,
+      );
       return 0;
     }
   }
