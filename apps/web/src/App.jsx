@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import './App.css'
-import BotHookPage from './components/BotHookPage'
 import DocumentsPage from './components/DocumentsPage'
 import HandoffPage from './components/HandoffPage'
 import HandoffIntakePage from './components/HandoffIntakePage'
@@ -26,7 +25,6 @@ const pageComponents = {
   documents: DocumentsPage,
   handoff: HandoffPage,
   satisfaction: SatisfactionPage,
-  bothook: BotHookPage,
   users: UsersPage,
 }
 
@@ -265,7 +263,7 @@ function App() {
           onRegisterHeaderAction: setHeaderAction,
           onToast: setToastMessage,
         }
-      : activePage === 'handoff' || activePage === 'bothook' || activePage === 'users'
+      : activePage === 'handoff' || activePage === 'users'
         ? {
             onToast: setToastMessage,
           }
