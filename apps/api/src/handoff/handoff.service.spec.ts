@@ -82,7 +82,7 @@ function createTicketRepository() {
     },
     createQueryBuilder() {
       let lineUserId = '';
-      let resolvedStatus = 'resolved';
+      let activeStatus = 'in_progress';
 
       return {
         where(_query: string, params: Record<string, string>) {
@@ -90,8 +90,8 @@ function createTicketRepository() {
           return this;
         },
         andWhere(_query: string, params: Record<string, string>) {
-          if (params.resolvedStatus) {
-            resolvedStatus = params.resolvedStatus;
+          if (params.activeStatus) {
+            activeStatus = params.activeStatus;
           }
 
           return this;
@@ -106,7 +106,7 @@ function createTicketRepository() {
           const match = tickets
             .filter(
               (ticket) =>
-                ticket.lineUserId === lineUserId && ticket.status !== resolvedStatus,
+                ticket.lineUserId === lineUserId && ticket.status === activeStatus,
             )
             .sort((left, right) => {
               const updatedDiff = right.updatedAt.getTime() - left.updatedAt.getTime();
@@ -227,5 +227,53 @@ describe('HandoffService', () => {
     });
 
     expect(result).toBeNull();
+  });
+
+  it('does not treat new or resolved tickets as active handoff sessions', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+
+    const ticket = await service.createTicket({
+      displayName: 'Beermn',
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Need help',
+      sourceType: 'botnoi',
+    });
+
+    await expect(
+      service.hasActiveHumanHandoff('U305ea69929082c3f63e3de2aa330000a'),
+    ).resolves.toBe(false);
+
+    await service.updateTicketStatus(ticket.id, { status: 'resolved' });
+
+    await expect(
+      service.hasActiveHumanHandoff('U305ea69929082c3f63e3de2aa330000a'),
+    ).resolves.toBe(false);
+  });
+
+  it('treats in_progress tickets as active handoff sessions', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+
+    const ticket = await service.createTicket({
+      displayName: 'Beermn',
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Need help',
+      sourceType: 'botnoi',
+    });
+
+    await service.updateTicketStatus(ticket.id, { status: 'in_progress' });
+
+    await expect(
+      service.hasActiveHumanHandoff('U305ea69929082c3f63e3de2aa330000a'),
+    ).resolves.toBe(true);
   });
 });

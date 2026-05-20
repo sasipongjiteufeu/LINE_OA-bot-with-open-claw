@@ -264,7 +264,7 @@ export class HandoffService {
     return this.handoffTicketRepository
       .createQueryBuilder('ticket')
       .where('ticket.lineUserId = :lineUserId', { lineUserId })
-      .andWhere('ticket.status != :resolvedStatus', { resolvedStatus: 'resolved' })
+      .andWhere('ticket.status = :activeStatus', { activeStatus: 'in_progress' })
       .orderBy('ticket.updatedAt', 'DESC')
       .addOrderBy('ticket.id', 'DESC')
       .getOne();
