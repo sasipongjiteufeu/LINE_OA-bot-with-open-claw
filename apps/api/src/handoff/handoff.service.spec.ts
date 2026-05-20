@@ -80,6 +80,20 @@ function createTicketRepository() {
       tickets.push(nextTicket);
       return cloneTicket(nextTicket);
     },
+    async delete(id: number) {
+      const index = tickets.findIndex((entry) => entry.id === id);
+
+      if (index === -1) {
+        return {
+          affected: 0,
+        };
+      }
+
+      tickets.splice(index, 1);
+      return {
+        affected: 1,
+      };
+    },
     createQueryBuilder() {
       let lineUserId = '';
       let activeStatus = 'in_progress';
@@ -275,5 +289,27 @@ describe('HandoffService', () => {
     await expect(
       service.hasActiveHumanHandoff('U305ea69929082c3f63e3de2aa330000a'),
     ).resolves.toBe(true);
+  });
+
+  it('deletes handoff tickets', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+
+    const ticket = await service.createTicket({
+      displayName: 'Beermn',
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Need help',
+      sourceType: 'botnoi',
+    });
+
+    await expect(service.deleteTicket(ticket.id)).resolves.toEqual({
+      deleted: true,
+      id: ticket.id,
+    });
+    await expect(service.listTickets()).resolves.toEqual([]);
   });
 });

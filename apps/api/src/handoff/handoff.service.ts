@@ -153,6 +153,16 @@ export class HandoffService {
     return this.toTicketResponse(savedTicket);
   }
 
+  async deleteTicket(id: number) {
+    await this.getTicketEntityById(id);
+    await this.handoffTicketRepository.delete(id);
+
+    return {
+      deleted: true,
+      id,
+    };
+  }
+
   async addAdminReply(id: number, rawMessage?: string) {
     const ticket = await this.getTicketEntityById(id);
     const message = rawMessage?.trim();

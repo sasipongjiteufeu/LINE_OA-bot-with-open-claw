@@ -1,4 +1,4 @@
-import { Body, Controller, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
 import { HandoffService } from './handoff.service';
 import type {
   CreateHandoffTicketInput,
@@ -30,5 +30,10 @@ export class HandoffController {
     @Body() body: UpdateHandoffTicketStatusInput = {},
   ) {
     return this.handoffService.updateTicketStatus(id, body);
+  }
+
+  @Delete('tickets/:id')
+  deleteTicket(@Param('id', ParseIntPipe) id: number) {
+    return this.handoffService.deleteTicket(id);
   }
 }

@@ -105,6 +105,8 @@ function HandoffPage({ onToast = () => {} }) {
   const [isLoadingMessages, setIsLoadingMessages] = useState(false)
   const [isSendingReply, setIsSendingReply] = useState(false)
   const [updatingStatus, setUpdatingStatus] = useState('')
+  const [deletingTicketId, setDeletingTicketId] = useState(null)
+  const [deleteCandidate, setDeleteCandidate] = useState(null)
 
   useEffect(() => {
     let isMounted = true
@@ -328,6 +330,55 @@ function HandoffPage({ onToast = () => {} }) {
     }
   }
 
+  function handleOpenDeleteTicket(ticket) {
+    setDeleteCandidate(ticket)
+    setMessage('')
+    setErrorMessage('')
+  }
+
+  function handleCloseDeleteTicket() {
+    if (deletingTicketId) {
+      return
+    }
+
+    setDeleteCandidate(null)
+  }
+
+  async function handleConfirmDeleteTicket() {
+    if (!deleteCandidate) {
+      return
+    }
+
+    const ticketToDelete = deleteCandidate
+    const wasSelected = selectedTicketId === ticketToDelete.id
+
+    setDeletingTicketId(ticketToDelete.id)
+    setMessage('')
+    setErrorMessage('')
+
+    try {
+      await handoffRequest(`/handoff/tickets/${ticketToDelete.id}`, {
+        method: 'DELETE',
+      })
+
+      setTickets((currentTickets) => {
+        return currentTickets.filter((ticket) => ticket.id !== ticketToDelete.id)
+      })
+      if (wasSelected) {
+        const nextTicket = tickets.find((ticket) => ticket.id !== ticketToDelete.id)
+        setSelectedTicketId(nextTicket?.id ?? null)
+        setTicketMessages([])
+      }
+      setMessage(`Deleted ticket #${ticketToDelete.id}`)
+      onToast('Ticket deleted')
+      setDeleteCandidate(null)
+    } catch (error) {
+      setErrorMessage(error.message)
+    } finally {
+      setDeletingTicketId(null)
+    }
+  }
+
   async function handleSendReply() {
     if (!selectedTicket) {
       return
@@ -377,6 +428,7 @@ function HandoffPage({ onToast = () => {} }) {
   }
 
   return (
+    <>
     <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(22rem,1fr)]">
       <div className="page-panel p-5">
         <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 md:flex-row md:items-start md:justify-between">
@@ -480,18 +532,28 @@ function HandoffPage({ onToast = () => {} }) {
                         </StatusBadge>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          className={[
-                            'rounded-lg border px-3 py-1.5 text-sm font-semibold transition',
-                            active
-                              ? 'border-slate-900 bg-slate-900 text-white'
-                              : 'border-slate-200 text-slate-700 hover:bg-slate-50',
-                          ].join(' ')}
-                          onClick={() => setSelectedTicketId(ticket.id)}
-                        >
-                          เปิด
-                        </button>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            className={[
+                              'rounded-lg border px-3 py-1.5 text-sm font-semibold transition',
+                              active
+                                ? 'border-slate-900 bg-slate-900 text-white'
+                                : 'border-slate-200 text-slate-700 hover:bg-slate-50',
+                            ].join(' ')}
+                            onClick={() => setSelectedTicketId(ticket.id)}
+                          >
+                            เปิด
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDeleteTicket(ticket)}
+                            disabled={deletingTicketId === ticket.id}
+                            className="rounded-lg border border-rose-200 px-3 py-1.5 text-sm font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
+                          >
+                            {deletingTicketId === ticket.id ? 'Deleting...' : 'Delete'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -643,6 +705,14 @@ function HandoffPage({ onToast = () => {} }) {
               </button>
               <button
                 type="button"
+                onClick={() => handleOpenDeleteTicket(selectedTicket)}
+                disabled={deletingTicketId === selectedTicket.id}
+                className="rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
+              >
+                {deletingTicketId === selectedTicket.id ? 'Deleting...' : 'Delete ticket'}
+              </button>
+              <button
+                type="button"
                 onClick={() => handleUpdateStatus('new')}
                 disabled={updatingStatus !== ''}
                 className="rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
@@ -674,6 +744,46 @@ function HandoffPage({ onToast = () => {} }) {
         )}
       </div>
     </section>
+    {deleteCandidate ? (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 px-4 py-6"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-ticket-title"
+      >
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+          <div id="delete-ticket-title" className="text-lg font-bold text-slate-900">
+            Delete ticket #{deleteCandidate.id}?
+          </div>
+          <div className="mt-2 text-sm text-slate-600">
+            This will permanently delete the ticket and its conversation history.
+          </div>
+          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+            <div className="font-semibold text-slate-900">{deleteCandidate.displayName}</div>
+            <div className="mt-1 max-h-24 overflow-hidden whitespace-pre-wrap">{deleteCandidate.message}</div>
+          </div>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleCloseDeleteTicket}
+              disabled={Boolean(deletingTicketId)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDeleteTicket}
+              disabled={Boolean(deletingTicketId)}
+              className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:bg-rose-300"
+            >
+              {deletingTicketId ? 'Deleting...' : 'Delete'}
+            </button>
+          </div>
+        </div>
+      </div>
+    ) : null}
+    </>
   )
 }
 
