@@ -56,6 +56,7 @@ interface AppendHandoffMessageInput {
 }
 
 const ALLOWED_STATUSES = new Set(['new', 'in_progress', 'resolved']);
+const ACTIVE_HANDOFF_STATUSES = ['new', 'in_progress'];
 
 @Injectable()
 export class HandoffService {
@@ -274,7 +275,9 @@ export class HandoffService {
     return this.handoffTicketRepository
       .createQueryBuilder('ticket')
       .where('ticket.lineUserId = :lineUserId', { lineUserId })
-      .andWhere('ticket.status = :activeStatus', { activeStatus: 'in_progress' })
+      .andWhere('ticket.status IN (:...activeStatuses)', {
+        activeStatuses: ACTIVE_HANDOFF_STATUSES,
+      })
       .orderBy('ticket.updatedAt', 'DESC')
       .addOrderBy('ticket.id', 'DESC')
       .getOne();

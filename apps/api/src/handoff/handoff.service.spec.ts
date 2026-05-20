@@ -96,16 +96,16 @@ function createTicketRepository() {
     },
     createQueryBuilder() {
       let lineUserId = '';
-      let activeStatus = 'in_progress';
+      let activeStatuses = ['new', 'in_progress'];
 
       return {
         where(_query: string, params: Record<string, string>) {
           lineUserId = params.lineUserId;
           return this;
         },
-        andWhere(_query: string, params: Record<string, string>) {
-          if (params.activeStatus) {
-            activeStatus = params.activeStatus;
+        andWhere(_query: string, params: Record<string, string | string[]>) {
+          if (Array.isArray(params.activeStatuses)) {
+            activeStatuses = params.activeStatuses;
           }
 
           return this;
@@ -120,7 +120,7 @@ function createTicketRepository() {
           const match = tickets
             .filter(
               (ticket) =>
-                ticket.lineUserId === lineUserId && ticket.status === activeStatus,
+                ticket.lineUserId === lineUserId && activeStatuses.includes(ticket.status),
             )
             .sort((left, right) => {
               const updatedDiff = right.updatedAt.getTime() - left.updatedAt.getTime();
@@ -243,7 +243,7 @@ describe('HandoffService', () => {
     expect(result).toBeNull();
   });
 
-  it('does not treat new or resolved tickets as active handoff sessions', async () => {
+  it('does not treat resolved tickets as active handoff sessions', async () => {
     const ticketRepository = createTicketRepository();
     const messageRepository = createMessageRepository();
     const service = new HandoffService(
@@ -257,10 +257,6 @@ describe('HandoffService', () => {
       message: 'Need help',
       sourceType: 'botnoi',
     });
-
-    await expect(
-      service.hasActiveHumanHandoff('U305ea69929082c3f63e3de2aa330000a'),
-    ).resolves.toBe(false);
 
     await service.updateTicketStatus(ticket.id, { status: 'resolved' });
 
@@ -269,7 +265,7 @@ describe('HandoffService', () => {
     ).resolves.toBe(false);
   });
 
-  it('treats in_progress tickets as active handoff sessions', async () => {
+  it('treats new and in_progress tickets as active handoff sessions', async () => {
     const ticketRepository = createTicketRepository();
     const messageRepository = createMessageRepository();
     const service = new HandoffService(
@@ -284,11 +280,44 @@ describe('HandoffService', () => {
       sourceType: 'botnoi',
     });
 
+    await expect(
+      service.hasActiveHumanHandoff('U305ea69929082c3f63e3de2aa330000a'),
+    ).resolves.toBe(true);
+
     await service.updateTicketStatus(ticket.id, { status: 'in_progress' });
 
     await expect(
       service.hasActiveHumanHandoff('U305ea69929082c3f63e3de2aa330000a'),
     ).resolves.toBe(true);
+  });
+
+  it('treats a user as active when one of many tickets is open', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+
+    const lineUserId = 'U305ea69929082c3f63e3de2aa330000a';
+
+    const firstTicket = await service.createTicket({
+      displayName: 'Beermn',
+      lineUserId,
+      message: 'Old issue',
+      sourceType: 'botnoi',
+    });
+    const secondTicket = await service.createTicket({
+      displayName: 'Beermn',
+      lineUserId,
+      message: 'Current issue',
+      sourceType: 'botnoi',
+    });
+
+    await service.updateTicketStatus(firstTicket.id, { status: 'resolved' });
+    await service.updateTicketStatus(secondTicket.id, { status: 'in_progress' });
+
+    await expect(service.hasActiveHumanHandoff(lineUserId)).resolves.toBe(true);
   });
 
   it('deletes handoff tickets', async () => {
