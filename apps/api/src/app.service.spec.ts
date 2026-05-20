@@ -557,6 +557,46 @@ describe('AppService', () => {
     });
   });
 
+  it('does not forward non-message LINE user events to Botnoi while handoff is active', async () => {
+    process.env.BOTNOI_WEBHOOK_URL = 'https://botnoi.example/webhook';
+    const handoffService = createHandoffService();
+    handoffService.hasActiveHumanHandoff.mockResolvedValue(true);
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(new Response('', { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      handoffService as any,
+    );
+    const result = await service.receiveLineWebhook({
+      events: [
+        {
+          type: 'postback',
+          source: {
+            type: 'user',
+            userId: 'U1234567890',
+          },
+          postback: {
+            data: 'action=botnoi-menu',
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      capturedHandoffMessageCount: 0,
+      forwardedBotnoiEventCount: 0,
+      botnoiConfigured: true,
+    });
+    expect(handoffService.hasActiveHumanHandoff).toHaveBeenCalledWith(
+      'U1234567890',
+    );
+    expect(handoffService.receiveUserLineMessage).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('ignores incoming LINE text when there is no active handoff ticket', async () => {
     const handoffService = createHandoffService();
     const service = new AppService(

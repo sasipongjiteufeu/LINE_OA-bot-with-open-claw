@@ -41,6 +41,7 @@ export interface LineWebhookEvent {
     type?: string;
     text?: string;
   };
+  [key: string]: unknown;
 }
 
 export interface LineWebhookInput {
@@ -449,7 +450,7 @@ export class AppService {
       event.message?.type === 'text' ? event.message.text?.trim() : '';
     const lineUserId = event.source?.userId?.trim();
 
-    if (event.type !== 'message' || !lineUserId) {
+    if (!lineUserId) {
       return {
         captured: false,
         shouldForwardToBotnoi: true,
@@ -460,6 +461,13 @@ export class AppService {
       return {
         captured: false,
         shouldForwardToBotnoi: true,
+      };
+    }
+
+    if (event.type !== 'message') {
+      return {
+        captured: false,
+        shouldForwardToBotnoi: false,
       };
     }
 
