@@ -22,8 +22,11 @@ export class Document {
   @Column({ name: 'size', type: 'int' })
   size!: number;
 
-  @Column({ name: 'content', type: 'longblob', select: false })
-  content!: Buffer;
+  @Column({ name: 'file_path', type: 'varchar', length: 1024, nullable: true })
+  filePath!: string | null;
+
+  @Column({ name: 'content', type: 'longblob', nullable: true, select: false })
+  content!: Buffer | null;
 
   @CreateDateColumn({ name: 'uploaded_at' })
   uploadedAt!: Date;

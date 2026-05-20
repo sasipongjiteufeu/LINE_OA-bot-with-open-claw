@@ -59,6 +59,6 @@ export class DocumentsController {
     response.type(document.mimeType || 'application/octet-stream');
     response.attachment(document.originalName);
 
-    return new StreamableFile(document.content);
+    return new StreamableFile(document.fileStream);
   }
 }

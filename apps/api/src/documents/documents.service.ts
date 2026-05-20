@@ -1,9 +1,14 @@
-import { extname } from 'node:path';
+import { createReadStream } from 'node:fs';
+import { mkdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { basename, extname, resolve, sep } from 'node:path';
+import { Readable } from 'node:stream';
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Document } from './entities/document.entity';
@@ -29,7 +34,7 @@ export interface StoredDocumentRecord {
   downloadPath: string;
   extension: string;
   id: string;
-  content: Buffer;
+  fileStream: Readable;
   mimeType: string;
   originalName: string;
   size: number;
@@ -48,10 +53,18 @@ export interface PublicDocumentRecord {
 
 @Injectable()
 export class DocumentsService {
+  private readonly uploadDirectory: string;
+
   constructor(
     @InjectRepository(Document)
     private readonly documentRepository: Repository<Document>,
-  ) {}
+    private readonly configService: ConfigService,
+  ) {
+    this.uploadDirectory = resolve(
+      this.configService.get<string>('DOCUMENT_UPLOAD_DIR') ||
+        'uploads/documents',
+    );
+  }
 
   async listDocuments(): Promise<PublicDocumentRecord[]> {
     const documents = await this.documentRepository.find({
@@ -84,13 +97,28 @@ export class DocumentsService {
       );
     }
 
-    const document = await this.documentRepository.save({
-      content: file.buffer,
+    const id = randomUUID();
+    const originalName = this.normalizeOriginalName(
+      file.originalname,
       extension,
-      mimeType: file.mimetype?.trim() || 'application/octet-stream',
-      originalName: this.normalizeOriginalName(file.originalname, extension),
-      size: file.size,
-    });
+    );
+    const filePath = await this.writeDocumentFile(id, extension, file.buffer);
+
+    let document: Document;
+    try {
+      document = await this.documentRepository.save({
+        content: null,
+        extension,
+        filePath,
+        id,
+        mimeType: file.mimetype?.trim() || 'application/octet-stream',
+        originalName,
+        size: file.size,
+      });
+    } catch (error) {
+      await this.deleteDocumentFile(filePath);
+      throw error;
+    }
 
     return this.toPublicDocument(document);
   }
@@ -114,16 +142,93 @@ export class DocumentsService {
 
   async deleteDocument(id: string) {
     const normalizedId = this.normalizeDocumentId(id);
+    const document = await this.documentRepository.findOneBy({
+      id: normalizedId,
+    });
+
+    if (!document) {
+      throw new NotFoundException('Document not found.');
+    }
+
     const result = await this.documentRepository.delete(normalizedId);
 
     if (!result.affected) {
       throw new NotFoundException('Document not found.');
     }
 
+    if (document.filePath) {
+      await this.deleteDocumentFile(document.filePath);
+    }
+
     return {
       deleted: true,
       id: normalizedId,
     };
+  }
+
+  private async writeDocumentFile(
+    id: string,
+    extension: string,
+    content: Buffer,
+  ) {
+    await mkdir(this.uploadDirectory, {
+      recursive: true,
+    });
+
+    const fileName = `${id}${extension}`;
+    const absolutePath = resolve(this.uploadDirectory, fileName);
+    await writeFile(absolutePath, content, {
+      flag: 'wx',
+    });
+
+    return fileName;
+  }
+
+  private async deleteDocumentFile(filePath: string) {
+    try {
+      await unlink(this.resolveStoredFilePath(filePath));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error;
+      }
+    }
+  }
+
+  private resolveStoredFilePath(filePath: string) {
+    const absolutePath = resolve(this.uploadDirectory, basename(filePath));
+
+    if (
+      absolutePath !== this.uploadDirectory &&
+      !absolutePath.startsWith(`${this.uploadDirectory}${sep}`)
+    ) {
+      throw new NotFoundException('Document file is missing.');
+    }
+
+    return absolutePath;
+  }
+
+  private async getFileStream(document: Document) {
+    if (document.filePath) {
+      const absolutePath = this.resolveStoredFilePath(document.filePath);
+
+      try {
+        await stat(absolutePath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          throw new NotFoundException('Document file is missing.');
+        }
+
+        throw error;
+      }
+
+      return createReadStream(absolutePath);
+    }
+
+    if (document.content?.length) {
+      return Readable.from(document.content);
+    }
+
+    throw new NotFoundException('Document file is missing.');
   }
 
   private normalizeDocumentId(id?: string) {
@@ -166,9 +271,11 @@ export class DocumentsService {
     return '';
   }
 
-  private toStoredDocument(document: Document): StoredDocumentRecord {
+  private async toStoredDocument(
+    document: Document,
+  ): Promise<StoredDocumentRecord> {
     return {
-      content: document.content,
+      fileStream: await this.getFileStream(document),
       downloadPath: `/documents/files/${document.id}`,
       extension: document.extension,
       id: document.id,

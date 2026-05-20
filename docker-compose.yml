@@ -26,6 +26,10 @@ services:
     env_file: .env
     ports:
       - "3000:3000"
+    environment:
+      - DOCUMENT_UPLOAD_DIR=/data/uploads/documents
+    volumes:
+      - document_uploads:/data/uploads/documents
     depends_on:
       mysql:
         condition: service_healthy
@@ -46,3 +50,4 @@ services:
 
 volumes:
   mysql_data:
+  document_uploads:
