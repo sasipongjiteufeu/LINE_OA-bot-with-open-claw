@@ -36,7 +36,8 @@ function createTicketRepository() {
       return tickets
         .slice()
         .sort((left, right) => {
-          const updatedDiff = right.updatedAt.getTime() - left.updatedAt.getTime();
+          const updatedDiff =
+            right.updatedAt.getTime() - left.updatedAt.getTime();
           if (updatedDiff !== 0) {
             return updatedDiff;
           }
@@ -120,10 +121,12 @@ function createTicketRepository() {
           const match = tickets
             .filter(
               (ticket) =>
-                ticket.lineUserId === lineUserId && activeStatuses.includes(ticket.status),
+                ticket.lineUserId === lineUserId &&
+                activeStatuses.includes(ticket.status),
             )
             .sort((left, right) => {
-              const updatedDiff = right.updatedAt.getTime() - left.updatedAt.getTime();
+              const updatedDiff =
+                right.updatedAt.getTime() - left.updatedAt.getTime();
               if (updatedDiff !== 0) {
                 return updatedDiff;
               }
@@ -167,7 +170,8 @@ function createMessageRepository() {
       return messages
         .filter((message) => message.ticket.id === where.ticket.id)
         .sort((left, right) => {
-          const createdDiff = left.createdAt.getTime() - right.createdAt.getTime();
+          const createdDiff =
+            left.createdAt.getTime() - right.createdAt.getTime();
           if (createdDiff !== 0) {
             return createdDiff;
           }
@@ -217,13 +221,37 @@ describe('HandoffService', () => {
     const messages = await service.listTicketMessages(ticket.id);
     const refreshedTicket = await service.getTicketById(ticket.id);
 
-    expect(messages.map((message) => [message.senderType, message.message])).toEqual([
+    expect(
+      messages.map((message) => [message.senderType, message.message]),
+    ).toEqual([
       ['user', 'Test'],
       ['admin', 'Hello Beermn,\n\nI am the admin.'],
       ['user', 'Ho'],
     ]);
     expect(refreshedTicket.status).toBe('in_progress');
     expect(refreshedTicket.message).toBe('Ho');
+  });
+
+  it('normalizes Botnoi-style ticket user id fields for active handoff checks', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+
+    const ticket = await service.createTicket({
+      display_name: 'Beermn',
+      line_user_id: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Need help',
+      source_type: 'botnoi',
+    });
+
+    await service.updateTicketStatus(ticket.id, { status: 'in_progress' });
+
+    await expect(
+      service.hasActiveHumanHandoff('U305ea69929082c3f63e3de2aa330000a'),
+    ).resolves.toBe(true);
   });
 
   it('does not append LINE replies when there is no active open ticket for that user', async () => {
@@ -315,7 +343,9 @@ describe('HandoffService', () => {
     });
 
     await service.updateTicketStatus(firstTicket.id, { status: 'resolved' });
-    await service.updateTicketStatus(secondTicket.id, { status: 'in_progress' });
+    await service.updateTicketStatus(secondTicket.id, {
+      status: 'in_progress',
+    });
 
     await expect(service.hasActiveHumanHandoff(lineUserId)).resolves.toBe(true);
   });

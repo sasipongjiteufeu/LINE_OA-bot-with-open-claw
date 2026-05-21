@@ -401,6 +401,46 @@ describe('AppService', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('does not forward Botnoi-style massend messages while handoff is active', async () => {
+    process.env.BOTNOI_WEBHOOK_URL = 'https://botnoi.example/webhook';
+    const handoffService = createHandoffService();
+    handoffService.hasActiveHumanHandoff.mockResolvedValue(true);
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(new Response('', { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+
+    const service = new AppService(
+      createLineConfigRepository() as any,
+      handoffService as any,
+    );
+    const result = await service.receiveLineWebhook({
+      events: [
+        {
+          type: 'message',
+          source: {
+            type: 'user',
+            user_id: 'U1234567890',
+          },
+          message: {
+            type: 'text',
+            text: 'massend',
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      capturedHandoffMessageCount: 1,
+      forwardedBotnoiEventCount: 0,
+      botnoiConfigured: true,
+    });
+    expect(handoffService.hasActiveHumanHandoff).toHaveBeenCalledWith(
+      'U1234567890',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('forwards LINE user messages to Botnoi when no active handoff ticket exists', async () => {
     process.env.BOTNOI_WEBHOOK_URL = 'https://botnoi.example/webhook';
     const fetchMock = jest

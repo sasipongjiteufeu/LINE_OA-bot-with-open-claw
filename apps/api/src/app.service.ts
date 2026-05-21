@@ -29,8 +29,14 @@ export interface UpdateLineConfigInput {
 export interface LineWebhookSource {
   type?: string;
   userId?: string;
+  user_id?: string;
+  lineUserId?: string;
+  line_user_id?: string;
   groupId?: string;
+  group_id?: string;
   roomId?: string;
+  room_id?: string;
+  [key: string]: unknown;
 }
 
 export interface LineWebhookEvent {
@@ -392,9 +398,11 @@ export class AppService {
   private captureLineRecipient(event: LineWebhookEvent) {
     const source = event.source ?? {};
     const sourceType = source.type?.trim() || this.inferSourceType(source);
-    const groupId = source.groupId?.trim() || null;
-    const roomId = source.roomId?.trim() || null;
-    const userId = source.userId?.trim() || null;
+    const groupId =
+      this.firstTrimmedString(source.groupId, source.group_id) || null;
+    const roomId =
+      this.firstTrimmedString(source.roomId, source.room_id) || null;
+    const userId = this.getLineUserIdFromEvent(event);
     const recipientId =
       (sourceType === 'group' ? groupId : null) ||
       (sourceType === 'room' ? roomId : null) ||
@@ -448,7 +456,7 @@ export class AppService {
   ): Promise<HandoffCaptureResult> {
     const text =
       event.message?.type === 'text' ? event.message.text?.trim() : '';
-    const lineUserId = event.source?.userId?.trim();
+    const lineUserId = this.getLineUserIdFromEvent(event);
 
     if (!lineUserId) {
       return {
@@ -495,19 +503,57 @@ export class AppService {
   }
 
   private inferSourceType(source: LineWebhookSource) {
-    if (source.groupId?.trim()) {
+    if (this.firstTrimmedString(source.groupId, source.group_id)) {
       return 'group';
     }
 
-    if (source.roomId?.trim()) {
+    if (this.firstTrimmedString(source.roomId, source.room_id)) {
       return 'room';
     }
 
-    if (source.userId?.trim()) {
+    if (
+      this.firstTrimmedString(
+        source.userId,
+        source.user_id,
+        source.lineUserId,
+        source.line_user_id,
+      )
+    ) {
       return 'user';
     }
 
     return 'unknown';
+  }
+
+  private getLineUserIdFromEvent(event: LineWebhookEvent) {
+    const source = event.source ?? {};
+
+    return this.firstTrimmedString(
+      source.userId,
+      source.user_id,
+      source.lineUserId,
+      source.line_user_id,
+      event.userId,
+      event.user_id,
+      event.lineUserId,
+      event.line_user_id,
+    );
+  }
+
+  private firstTrimmedString(...values: unknown[]) {
+    for (const value of values) {
+      if (typeof value !== 'string') {
+        continue;
+      }
+
+      const trimmed = value.trim();
+
+      if (trimmed) {
+        return trimmed;
+      }
+    }
+
+    return '';
   }
 
   private getConfiguredEnvAccessToken() {

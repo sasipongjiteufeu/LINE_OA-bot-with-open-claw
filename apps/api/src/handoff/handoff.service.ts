@@ -10,10 +10,16 @@ import { HandoffTicket } from './entities/handoff-ticket.entity';
 
 export interface CreateHandoffTicketInput {
   displayName?: string;
+  display_name?: string;
   lineUserId?: string;
+  line_user_id?: string;
+  userId?: string;
+  user_id?: string;
   pictureUrl?: string;
+  picture_url?: string;
   message?: string;
   sourceType?: string;
+  source_type?: string;
 }
 
 export interface UpdateHandoffTicketStatusInput {
@@ -22,10 +28,16 @@ export interface UpdateHandoffTicketStatusInput {
 
 export interface ReceiveUserLineMessageInput {
   displayName?: string;
+  display_name?: string;
   lineUserId?: string;
+  line_user_id?: string;
+  userId?: string;
+  user_id?: string;
   message?: string;
   pictureUrl?: string;
+  picture_url?: string;
   sourceType?: string;
+  source_type?: string;
 }
 
 export interface HandoffMessageResponse {
@@ -89,7 +101,8 @@ export class HandoffService {
       return false;
     }
 
-    const latestTicket = await this.findLatestActiveTicketForLineUser(normalizedLineUserId);
+    const latestTicket =
+      await this.findLatestActiveTicketForLineUser(normalizedLineUserId);
 
     return Boolean(latestTicket);
   }
@@ -117,17 +130,35 @@ export class HandoffService {
 
   async createTicket(input: CreateHandoffTicketInput = {}) {
     const message = input.message?.trim();
+    const displayName = this.firstTrimmedString(
+      input.displayName,
+      input.display_name,
+    );
+    const lineUserId = this.firstTrimmedString(
+      input.lineUserId,
+      input.line_user_id,
+      input.userId,
+      input.user_id,
+    );
+    const pictureUrl = this.firstTrimmedString(
+      input.pictureUrl,
+      input.picture_url,
+    );
+    const sourceType = this.firstTrimmedString(
+      input.sourceType,
+      input.source_type,
+    );
 
     if (!message) {
       throw new BadRequestException('Handoff message is required.');
     }
 
     const ticket = await this.handoffTicketRepository.save({
-      displayName: input.displayName?.trim() || 'LINE User',
-      lineUserId: input.lineUserId?.trim() || null,
-      pictureUrl: input.pictureUrl?.trim() || null,
+      displayName: displayName || 'LINE User',
+      lineUserId: lineUserId || null,
+      pictureUrl: pictureUrl || null,
       message,
-      sourceType: input.sourceType?.trim() || 'liff',
+      sourceType: sourceType || 'liff',
       status: 'new',
     });
 
@@ -140,11 +171,16 @@ export class HandoffService {
     return this.getTicketById(ticket.id);
   }
 
-  async updateTicketStatus(id: number, input: UpdateHandoffTicketStatusInput = {}) {
+  async updateTicketStatus(
+    id: number,
+    input: UpdateHandoffTicketStatusInput = {},
+  ) {
     const status = input.status?.trim().toLowerCase();
 
     if (!status || !ALLOWED_STATUSES.has(status)) {
-      throw new BadRequestException('Status must be new, in_progress, or resolved.');
+      throw new BadRequestException(
+        'Status must be new, in_progress, or resolved.',
+      );
     }
 
     const ticket = await this.getTicketEntityById(id);
@@ -173,7 +209,9 @@ export class HandoffService {
     }
 
     if (!ticket.lineUserId) {
-      throw new BadRequestException('This ticket does not include a LINE user ID.');
+      throw new BadRequestException(
+        'This ticket does not include a LINE user ID.',
+      );
     }
 
     if (ticket.status === 'new') {
@@ -189,7 +227,12 @@ export class HandoffService {
   }
 
   async receiveUserLineMessage(input: ReceiveUserLineMessageInput = {}) {
-    const lineUserId = input.lineUserId?.trim();
+    const lineUserId = this.firstTrimmedString(
+      input.lineUserId,
+      input.line_user_id,
+      input.userId,
+      input.user_id,
+    );
     const message = input.message?.trim();
 
     if (!lineUserId || !message) {
@@ -204,13 +247,22 @@ export class HandoffService {
 
     let shouldSaveTicket = false;
 
-    if (input.displayName?.trim() && openTicket.displayName !== input.displayName.trim()) {
-      openTicket.displayName = input.displayName.trim();
+    const displayName = this.firstTrimmedString(
+      input.displayName,
+      input.display_name,
+    );
+    const pictureUrl = this.firstTrimmedString(
+      input.pictureUrl,
+      input.picture_url,
+    );
+
+    if (displayName && openTicket.displayName !== displayName) {
+      openTicket.displayName = displayName;
       shouldSaveTicket = true;
     }
 
-    if (input.pictureUrl?.trim() && openTicket.pictureUrl !== input.pictureUrl.trim()) {
-      openTicket.pictureUrl = input.pictureUrl.trim();
+    if (pictureUrl && openTicket.pictureUrl !== pictureUrl) {
+      openTicket.pictureUrl = pictureUrl;
       shouldSaveTicket = true;
     }
 
@@ -281,6 +333,22 @@ export class HandoffService {
       .orderBy('ticket.updatedAt', 'DESC')
       .addOrderBy('ticket.id', 'DESC')
       .getOne();
+  }
+
+  private firstTrimmedString(...values: unknown[]) {
+    for (const value of values) {
+      if (typeof value !== 'string') {
+        continue;
+      }
+
+      const trimmed = value.trim();
+
+      if (trimmed) {
+        return trimmed;
+      }
+    }
+
+    return '';
   }
 
   private toTicketResponse(ticket: HandoffTicket): HandoffTicketResponse {
