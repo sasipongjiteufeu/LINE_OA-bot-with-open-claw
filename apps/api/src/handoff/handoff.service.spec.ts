@@ -196,6 +196,15 @@ function createMessageRepository() {
 }
 
 describe('HandoffService', () => {
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    delete process.env.BOTNOI_WEBHOOK_URL;
+    delete process.env.BOTNOI_HANDOFF_AGENT_TRIGGER_TEXT;
+    delete process.env.BOTNOI_HANDOFF_BOT_TRIGGER_TEXT;
+  });
+
   it('keeps the same open ticket thread when user replies in LINE after admin replies', async () => {
     const ticketRepository = createTicketRepository();
     const messageRepository = createMessageRepository();
@@ -252,6 +261,114 @@ describe('HandoffService', () => {
     await expect(
       service.hasActiveHumanHandoff('U305ea69929082c3f63e3de2aa330000a'),
     ).resolves.toBe(true);
+  });
+
+  it('sends configured Botnoi intent triggers when a handoff starts and resolves', async () => {
+    process.env.BOTNOI_WEBHOOK_URL = 'https://botnoi.example/webhook';
+    process.env.BOTNOI_HANDOFF_AGENT_TRIGGER_TEXT = '__handoff_agent__';
+    process.env.BOTNOI_HANDOFF_BOT_TRIGGER_TEXT = '__handoff_bot__';
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(new Response('', { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+
+    const ticket = await service.createTicket({
+      displayName: 'Beermn',
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Need help',
+      sourceType: 'liff',
+    });
+    await service.updateTicketStatus(ticket.id, { status: 'in_progress' });
+    await service.updateTicketStatus(ticket.id, { status: 'resolved' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      'https://botnoi.example/webhook',
+      expect.objectContaining({
+        method: 'POST',
+      }),
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      events: [
+        {
+          type: 'message',
+          source: {
+            type: 'user',
+            userId: 'U305ea69929082c3f63e3de2aa330000a',
+          },
+          message: {
+            type: 'text',
+            text: '__handoff_agent__',
+          },
+        },
+      ],
+    });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+      events: [
+        expect.objectContaining({
+          message: {
+            type: 'text',
+            text: '__handoff_agent__',
+          },
+        }),
+      ],
+    });
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({
+      events: [
+        expect.objectContaining({
+          message: {
+            type: 'text',
+            text: '__handoff_bot__',
+          },
+        }),
+      ],
+    });
+  });
+
+  it('keeps Botnoi in agent mode while another active ticket exists', async () => {
+    process.env.BOTNOI_WEBHOOK_URL = 'https://botnoi.example/webhook';
+    process.env.BOTNOI_HANDOFF_AGENT_TRIGGER_TEXT = '__handoff_agent__';
+    process.env.BOTNOI_HANDOFF_BOT_TRIGGER_TEXT = '__handoff_bot__';
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(new Response('', { status: 200 }));
+    global.fetch = fetchMock as typeof fetch;
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+    const lineUserId = 'U305ea69929082c3f63e3de2aa330000a';
+
+    const firstTicket = await service.createTicket({
+      displayName: 'Beermn',
+      lineUserId,
+      message: 'First issue',
+      sourceType: 'liff',
+    });
+    await service.createTicket({
+      displayName: 'Beermn',
+      lineUserId,
+      message: 'Second issue',
+      sourceType: 'liff',
+    });
+
+    await service.updateTicketStatus(firstTicket.id, { status: 'resolved' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      fetchMock.mock.calls.map(
+        (call) => JSON.parse(call[1].body).events[0].message.text,
+      ),
+    ).toEqual(['__handoff_agent__', '__handoff_agent__']);
   });
 
   it('does not append LINE replies when there is no active open ticket for that user', async () => {

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -72,6 +73,8 @@ const ACTIVE_HANDOFF_STATUSES = ['new', 'in_progress'];
 
 @Injectable()
 export class HandoffService {
+  private readonly logger = new Logger(HandoffService.name);
+
   constructor(
     @InjectRepository(HandoffTicket)
     private readonly handoffTicketRepository: Repository<HandoffTicket>,
@@ -167,6 +170,7 @@ export class HandoffService {
       lineUserId: ticket.lineUserId,
       message,
     });
+    await this.switchBotnoiMode(ticket, 'agent');
 
     return this.getTicketById(ticket.id);
   }
@@ -184,15 +188,18 @@ export class HandoffService {
     }
 
     const ticket = await this.getTicketEntityById(id);
+    const previousStatus = ticket.status;
     ticket.status = status;
 
     const savedTicket = await this.handoffTicketRepository.save(ticket);
+    await this.syncBotnoiModeAfterStatusChange(savedTicket, previousStatus);
     return this.toTicketResponse(savedTicket);
   }
 
   async deleteTicket(id: number) {
-    await this.getTicketEntityById(id);
+    const ticket = await this.getTicketEntityById(id);
     await this.handoffTicketRepository.delete(id);
+    await this.switchBotnoiBackToBotIfInactive(ticket);
 
     return {
       deleted: true,
@@ -216,7 +223,8 @@ export class HandoffService {
 
     if (ticket.status === 'new') {
       ticket.status = 'in_progress';
-      await this.handoffTicketRepository.save(ticket);
+      const savedTicket = await this.handoffTicketRepository.save(ticket);
+      await this.syncBotnoiModeAfterStatusChange(savedTicket, 'new');
     }
 
     return this.appendMessageToTicket(ticket, {
@@ -333,6 +341,87 @@ export class HandoffService {
       .orderBy('ticket.updatedAt', 'DESC')
       .addOrderBy('ticket.id', 'DESC')
       .getOne();
+  }
+
+  private async syncBotnoiModeAfterStatusChange(
+    ticket: HandoffTicket,
+    previousStatus: string,
+  ) {
+    const wasActive = ACTIVE_HANDOFF_STATUSES.includes(previousStatus);
+    const isActive = ACTIVE_HANDOFF_STATUSES.includes(ticket.status);
+
+    const movedToInProgress =
+      previousStatus !== 'in_progress' && ticket.status === 'in_progress';
+
+    if ((!wasActive && isActive) || movedToInProgress) {
+      await this.switchBotnoiMode(ticket, 'agent');
+      return;
+    }
+
+    if (wasActive && !isActive) {
+      await this.switchBotnoiBackToBotIfInactive(ticket);
+    }
+  }
+
+  private async switchBotnoiBackToBotIfInactive(ticket: HandoffTicket) {
+    if (!ticket.lineUserId) {
+      return;
+    }
+
+    if (await this.hasActiveHumanHandoff(ticket.lineUserId)) {
+      return;
+    }
+
+    await this.switchBotnoiMode(ticket, 'bot');
+  }
+
+  private async switchBotnoiMode(ticket: HandoffTicket, mode: 'agent' | 'bot') {
+    const botnoiWebhookUrl = process.env.BOTNOI_WEBHOOK_URL?.trim();
+    const triggerText = (
+      mode === 'agent'
+        ? process.env.BOTNOI_HANDOFF_AGENT_TRIGGER_TEXT
+        : process.env.BOTNOI_HANDOFF_BOT_TRIGGER_TEXT
+    )?.trim();
+    const lineUserId = ticket.lineUserId?.trim();
+
+    if (!botnoiWebhookUrl || !triggerText || !lineUserId) {
+      return;
+    }
+
+    try {
+      const response = await fetch(botnoiWebhookUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          events: [
+            {
+              type: 'message',
+              source: {
+                type: 'user',
+                userId: lineUserId,
+              },
+              message: {
+                type: 'text',
+                text: triggerText,
+              },
+            },
+          ],
+        }),
+      });
+
+      if (!response.ok) {
+        this.logger.warn(
+          `Botnoi ${mode} mode trigger returned status ${response.status} for handoff ticket ${ticket.id}.`,
+        );
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      this.logger.warn(
+        `Cannot send Botnoi ${mode} mode trigger for handoff ticket ${ticket.id}: ${message}`,
+      );
+    }
   }
 
   private firstTrimmedString(...values: unknown[]) {
