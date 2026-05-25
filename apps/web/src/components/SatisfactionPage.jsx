@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(
   /\/$/,
@@ -176,7 +176,30 @@ function buildDashboardPdf(lines) {
   return new Blob([pdf], { type: 'application/pdf' })
 }
 
+function copyComputedStyles(source, target) {
+  const computedStyle = window.getComputedStyle(source)
+  target.setAttribute('style', computedStyle.cssText)
+
+  Array.from(source.children).forEach((sourceChild, index) => {
+    const targetChild = target.children[index]
+
+    if (targetChild) {
+      copyComputedStyles(sourceChild, targetChild)
+    }
+  })
+}
+
+function loadImage(source) {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = reject
+    image.src = source
+  })
+}
+
 function SatisfactionPage() {
+  const reportRef = useRef(null)
   const [report, setReport] = useState(null)
   const [ticketStatusCounts, setTicketStatusCounts] = useState({
     new: 0,
@@ -444,6 +467,72 @@ function SatisfactionPage() {
     URL.revokeObjectURL(url)
   }
 
+  async function handleExportScreenshot() {
+    if (!report) {
+      setErrorMessage('กรุณาโหลดแดชบอร์ดก่อนส่งออก screenshot')
+      return
+    }
+
+    if (!reportRef.current) {
+      setErrorMessage('ไม่พบพื้นที่รายงานสำหรับสร้าง screenshot')
+      return
+    }
+
+    try {
+      const sourceNode = reportRef.current
+      const bounds = sourceNode.getBoundingClientRect()
+      const width = Math.ceil(bounds.width)
+      const height = Math.ceil(sourceNode.scrollHeight)
+      const clone = sourceNode.cloneNode(true)
+
+      copyComputedStyles(sourceNode, clone)
+      clone.style.width = `${width}px`
+      clone.style.height = `${height}px`
+      clone.style.background = '#f8fafc'
+
+      const serializedNode = new XMLSerializer().serializeToString(clone)
+      const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+          <foreignObject width="100%" height="100%">
+            <div xmlns="http://www.w3.org/1999/xhtml">${serializedNode}</div>
+          </foreignObject>
+        </svg>
+      `
+      const imageUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
+      const image = await loadImage(imageUrl)
+      const canvas = document.createElement('canvas')
+      const scale = Math.min(window.devicePixelRatio || 1, 2)
+      canvas.width = width * scale
+      canvas.height = height * scale
+
+      const context = canvas.getContext('2d')
+      context.fillStyle = '#f8fafc'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      context.scale(scale, scale)
+      context.drawImage(image, 0, 0)
+      URL.revokeObjectURL(imageUrl)
+
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          setErrorMessage('ไม่สามารถสร้างไฟล์ screenshot ได้')
+          return
+        }
+
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        const suffix = `${dateFilters.from || 'all'}-${dateFilters.to || 'all'}`
+        link.href = url
+        link.download = `dashboard-report-${suffix}.png`
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+        URL.revokeObjectURL(url)
+      }, 'image/png')
+    } catch {
+      setErrorMessage('ไม่สามารถส่งออก screenshot จากเบราว์เซอร์นี้ได้')
+    }
+  }
+
   return (
     <section className="space-y-5">
       <div className="page-panel p-4">
@@ -525,6 +614,14 @@ function SatisfactionPage() {
             >
               ส่งออก PDF
             </button>
+            <button
+              type="button"
+              onClick={handleExportScreenshot}
+              disabled={isLoading || !report}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+            >
+              Screenshot
+            </button>
           </div>
         </div>
       </form>
@@ -541,6 +638,7 @@ function SatisfactionPage() {
         </div>
       ) : null}
 
+      <div ref={reportRef} className="space-y-5">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {TICKET_STATUS_METRICS.map((metric) => (
           <div key={metric.key} className={`rounded-2xl border px-4 py-4 ${metric.tone}`}>
@@ -626,6 +724,7 @@ function SatisfactionPage() {
             </table>
           </div>
         </div>
+      </div>
       </div>
     </section>
   )
