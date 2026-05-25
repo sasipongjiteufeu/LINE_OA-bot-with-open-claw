@@ -284,10 +284,10 @@ describe('HandoffService', () => {
       message: 'Need help',
       sourceType: 'liff',
     });
-    await service.updateTicketStatus(ticket.id, { status: 'in_progress' });
     await service.updateTicketStatus(ticket.id, { status: 'resolved' });
 
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(ticket.status).toBe('in_progress');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
       'https://botnoi.example/webhook',
@@ -311,16 +311,6 @@ describe('HandoffService', () => {
       ],
     });
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
-      events: [
-        expect.objectContaining({
-          message: {
-            type: 'text',
-            text: '__handoff_agent__',
-          },
-        }),
-      ],
-    });
-    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({
       events: [
         expect.objectContaining({
           message: {

@@ -162,7 +162,7 @@ export class HandoffService {
       pictureUrl: pictureUrl || null,
       message,
       sourceType: sourceType || 'liff',
-      status: 'new',
+      status: 'in_progress',
     });
 
     await this.appendMessageToTicket(ticket, {
