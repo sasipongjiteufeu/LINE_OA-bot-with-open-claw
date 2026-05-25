@@ -8,6 +8,8 @@ const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
   ? { 'ngrok-skip-browser-warning': '1' }
   : {}
 const LIFF_ID = import.meta.env.VITE_LIFF_ID?.trim() || ''
+const BOTNOI_HANDOFF_AGENT_TRIGGER_TEXT =
+  import.meta.env.VITE_BOTNOI_HANDOFF_AGENT_TRIGGER_TEXT?.trim() || ''
 const LIFF_SDK_URL = 'https://static.line-scdn.net/liff/edge/2/sdk.js'
 
 let liffSdkPromise
@@ -122,6 +124,40 @@ function getLiffErrorMessage(error) {
   const message = error instanceof Error ? error.message : String(error || 'ข้อผิดพลาด LIFF ที่ไม่ทราบสาเหตุ')
 
   return `${code}${message}`
+}
+
+async function sendBotnoiAgentTriggerFromLiff() {
+  if (!BOTNOI_HANDOFF_AGENT_TRIGGER_TEXT) {
+    return {
+      ok: false,
+      reason: 'VITE_BOTNOI_HANDOFF_AGENT_TRIGGER_TEXT is not configured.',
+    }
+  }
+
+  if (typeof window === 'undefined' || typeof window.liff?.sendMessages !== 'function') {
+    return {
+      ok: false,
+      reason: 'LIFF sendMessages is not available.',
+    }
+  }
+
+  try {
+    await window.liff.sendMessages([
+      {
+        type: 'text',
+        text: BOTNOI_HANDOFF_AGENT_TRIGGER_TEXT,
+      },
+    ])
+
+    return {
+      ok: true,
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      reason: getLiffErrorMessage(error),
+    }
+  }
 }
 
 function HandoffIntakePage({ onToast = () => {} }) {
@@ -271,6 +307,7 @@ function HandoffIntakePage({ onToast = () => {} }) {
           sourceType: form.sourceType,
         },
       })
+      const botnoiTrigger = await sendBotnoiAgentTriggerFromLiff()
 
       setForm((current) => ({
         ...current,
@@ -278,6 +315,11 @@ function HandoffIntakePage({ onToast = () => {} }) {
       }))
       setSuccessMessage(`ส่งคำขอให้แอดมินแล้ว เป็นทิกเก็ต #${ticket.id}`)
       onToast('ส่งคำขอให้แอดมินแล้ว')
+      if (!botnoiTrigger.ok) {
+        setErrorMessage(
+          `Ticket #${ticket.id} was created, but Botnoi stop trigger failed: ${botnoiTrigger.reason}`,
+        )
+      }
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
