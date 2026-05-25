@@ -297,6 +297,7 @@ function HandoffIntakePage({ onToast = () => {} }) {
     setSuccessMessage('')
 
     try {
+      const botnoiTrigger = await sendBotnoiAgentTriggerFromLiff()
       const ticket = await handoffRequest('/handoff/tickets', {
         method: 'POST',
         body: {
@@ -307,7 +308,6 @@ function HandoffIntakePage({ onToast = () => {} }) {
           sourceType: form.sourceType,
         },
       })
-      const botnoiTrigger = await sendBotnoiAgentTriggerFromLiff()
 
       setForm((current) => ({
         ...current,
