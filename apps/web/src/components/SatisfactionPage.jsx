@@ -48,6 +48,13 @@ function getTicketStatusCounts(tickets = []) {
   )
 }
 
+function getTicketAssigneeNames(value) {
+  return String(value || '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean)
+}
+
 function getTicketAssigneeCounts(tickets = []) {
   return tickets.reduce((counts, ticket) => {
     const status = String(ticket?.status || 'new').trim().toLowerCase()
@@ -56,8 +63,12 @@ function getTicketAssigneeCounts(tickets = []) {
       return counts
     }
 
-    const assignedTo = String(ticket?.assignedTo || '').trim() || 'ระบบ'
-    counts[assignedTo] = (counts[assignedTo] || 0) + 1
+    const assignees = getTicketAssigneeNames(ticket?.assignedTo)
+
+    ;(assignees.length ? assignees : ['ระบบ']).forEach((assignedTo) => {
+      counts[assignedTo] = (counts[assignedTo] || 0) + 1
+    })
+
     return counts
   }, {})
 }

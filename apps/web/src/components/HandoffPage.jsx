@@ -53,6 +53,24 @@ function formatDateTime(value) {
   }
 }
 
+function getTicketAssigneeNames(value) {
+  return String(value || '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean)
+}
+
+function addTicketAssignee(currentValue, nextName) {
+  const normalizedNextName = nextName.trim() || 'ระบบ'
+  const names = getTicketAssigneeNames(currentValue)
+
+  if (!names.some((name) => name.toLowerCase() === normalizedNextName.toLowerCase())) {
+    names.push(normalizedNextName)
+  }
+
+  return names.join(', ')
+}
+
 async function handoffRequest(path, { method = 'POST', body } = {}) {
   let response
 
@@ -314,7 +332,7 @@ function HandoffPage({ onToast = () => {}, currentAssigneeName = 'ระบบ' 
     try {
       const nextAssignedTo =
         status === 'in_progress' || status === 'resolved'
-          ? currentAssigneeName.trim() || 'ระบบ'
+          ? addTicketAssignee(selectedTicket.assignedTo, currentAssigneeName)
           : ''
       const updatedTicket = await handoffRequest(`/handoff/tickets/${selectedTicket.id}`, {
         method: 'PATCH',

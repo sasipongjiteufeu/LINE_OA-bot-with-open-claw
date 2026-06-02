@@ -265,7 +265,7 @@ describe('HandoffService', () => {
     ).resolves.toBe(true);
   });
 
-  it('stores the admin taking care of a ticket', async () => {
+  it('stores multiple admins taking care of a ticket', async () => {
     const ticketRepository = createTicketRepository();
     const messageRepository = createMessageRepository();
     const service = new HandoffService(
@@ -283,11 +283,22 @@ describe('HandoffService', () => {
     const assignedTicket = await service.updateTicketStatus(ticket.id, {
       assignedTo: 'May',
     });
+    const reassignedTicket = await service.updateTicketStatus(ticket.id, {
+      assignedTo: 'Bee',
+    });
+    const duplicateAssignedTicket = await service.updateTicketStatus(
+      ticket.id,
+      {
+        assignedTo: 'may',
+      },
+    );
 
     expect(assignedTicket.assignedTo).toBe('May');
+    expect(reassignedTicket.assignedTo).toBe('May, Bee');
+    expect(duplicateAssignedTicket.assignedTo).toBe('May, Bee');
     await expect(service.getTicketById(ticket.id)).resolves.toEqual(
       expect.objectContaining({
-        assignedTo: 'May',
+        assignedTo: 'May, Bee',
         status: 'in_progress',
       }),
     );

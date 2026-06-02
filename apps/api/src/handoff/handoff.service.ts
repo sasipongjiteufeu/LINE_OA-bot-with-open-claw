@@ -209,7 +209,7 @@ export class HandoffService {
     }
 
     if (hasAssignedTo) {
-      ticket.assignedTo = assignedTo || null;
+      ticket.assignedTo = this.addTicketAssignee(ticket.assignedTo, assignedTo);
     }
 
     const savedTicket = await this.handoffTicketRepository.save(ticket);
@@ -461,6 +461,29 @@ export class HandoffService {
     }
 
     return '';
+  }
+
+  private getTicketAssigneeNames(value?: string | null) {
+    return String(value || '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
+  }
+
+  private addTicketAssignee(currentValue?: string | null, nextName = '') {
+    const normalizedNextName = nextName.trim();
+    const names = this.getTicketAssigneeNames(currentValue);
+
+    if (
+      normalizedNextName &&
+      !names.some(
+        (name) => name.toLowerCase() === normalizedNextName.toLowerCase(),
+      )
+    ) {
+      names.push(normalizedNextName);
+    }
+
+    return names.length ? names.join(', ') : null;
   }
 
   private toTicketResponse(ticket: HandoffTicket): HandoffTicketResponse {
