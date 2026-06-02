@@ -19,6 +19,7 @@ const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
   ? { 'ngrok-skip-browser-warning': '1' }
   : {}
 const AUTH_STORAGE_KEY = 'lineoa-dashboard-authenticated'
+const AUTH_USERNAME_STORAGE_KEY = 'lineoa-dashboard-username'
 const LIFF_ID = import.meta.env.VITE_LIFF_ID?.trim() || ''
 
 const pageComponents = {
@@ -141,7 +142,7 @@ function LoginPage({ onLogin, onToast = () => {} }) {
         return
       }
 
-      onLogin()
+      onLogin(username)
       onToast('Logged in')
     } catch (error) {
       setErrorMessage(error.message)
@@ -229,6 +230,13 @@ function App() {
 
     return window.localStorage.getItem(AUTH_STORAGE_KEY) === 'true'
   })
+  const [dashboardUsername, setDashboardUsername] = useState(() => {
+    if (typeof window === 'undefined') {
+      return ''
+    }
+
+    return window.localStorage.getItem(AUTH_USERNAME_STORAGE_KEY) || ''
+  })
 
   useEffect(() => {
     if (!toastMessage) {
@@ -263,9 +271,10 @@ function App() {
           onRegisterHeaderAction: setHeaderAction,
           onToast: setToastMessage,
         }
-      : activePage === 'handoff' || activePage === 'users'
+        : activePage === 'handoff' || activePage === 'users'
         ? {
             onToast: setToastMessage,
+            currentUsername: dashboardUsername,
           }
         : {}
 
@@ -291,8 +300,10 @@ function App() {
     return (
       <>
         <LoginPage
-          onLogin={() => {
+          onLogin={(username) => {
             window.localStorage.setItem(AUTH_STORAGE_KEY, 'true')
+            window.localStorage.setItem(AUTH_USERNAME_STORAGE_KEY, username)
+            setDashboardUsername(username)
             setIsAuthenticated(true)
           }}
           onToast={setToastMessage}
@@ -318,6 +329,8 @@ function App() {
 
   function handleLogout() {
     window.localStorage.removeItem(AUTH_STORAGE_KEY)
+    window.localStorage.removeItem(AUTH_USERNAME_STORAGE_KEY)
+    setDashboardUsername('')
     setIsAuthenticated(false)
     setToastMessage('Logged out')
   }

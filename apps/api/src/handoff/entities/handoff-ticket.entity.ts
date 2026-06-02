@@ -31,6 +31,9 @@ export class HandoffTicket {
   @Column({ name: 'status', type: 'varchar', length: 50, default: 'new' })
   status!: string;
 
+  @Column({ name: 'assigned_to', type: 'varchar', length: 255, nullable: true })
+  assignedTo!: string | null;
+
   @OneToMany(() => HandoffMessage, (message) => message.ticket)
   messages!: HandoffMessage[];
 

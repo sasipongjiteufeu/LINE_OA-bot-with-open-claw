@@ -48,6 +48,20 @@ function getTicketStatusCounts(tickets = []) {
   )
 }
 
+function getTicketAssigneeCounts(tickets = []) {
+  return tickets.reduce((counts, ticket) => {
+    const status = String(ticket?.status || 'new').trim().toLowerCase()
+
+    if (status === 'resolved') {
+      return counts
+    }
+
+    const assignedTo = String(ticket?.assignedTo || '').trim() || 'Unassigned'
+    counts[assignedTo] = (counts[assignedTo] || 0) + 1
+    return counts
+  }, {})
+}
+
 async function dashboardRequest(path, { body } = {}) {
   let response
 
@@ -206,6 +220,7 @@ function SatisfactionPage() {
     in_progress: 0,
     resolved: 0,
   })
+  const [ticketAssigneeCounts, setTicketAssigneeCounts] = useState({})
   const [errorMessage, setErrorMessage] = useState('')
   const [ticketSummaryError, setTicketSummaryError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
@@ -264,6 +279,7 @@ function SatisfactionPage() {
       const nextTickets = await dashboardRequest('/handoff/tickets/list')
       const normalizedTickets = Array.isArray(nextTickets) ? nextTickets : []
       setTicketStatusCounts(getTicketStatusCounts(normalizedTickets))
+      setTicketAssigneeCounts(getTicketAssigneeCounts(normalizedTickets))
       setTicketSummaryError('')
     } catch (error) {
       setTicketSummaryError(error.message)
@@ -324,6 +340,7 @@ function SatisfactionPage() {
 
         const normalizedTickets = Array.isArray(nextTickets) ? nextTickets : []
         setTicketStatusCounts(getTicketStatusCounts(normalizedTickets))
+        setTicketAssigneeCounts(getTicketAssigneeCounts(normalizedTickets))
         setTicketSummaryError('')
       } catch (error) {
         if (isMounted) {
@@ -361,6 +378,9 @@ function SatisfactionPage() {
       detail: `${positivePercent}% ให้คะแนน 4-5`,
     },
   ]
+  const ticketAssigneeRows = Object.entries(ticketAssigneeCounts)
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .slice(0, 8)
 
   function handleDateChange(field, value) {
     setDateFilters((current) => {
@@ -440,6 +460,11 @@ function SatisfactionPage() {
       `ทิกเก็ตใหม่: ${ticketStatusCounts.new}`,
       `ทิกเก็ตกำลังดำเนินการ: ${ticketStatusCounts.in_progress}`,
       `ทิกเก็ตแก้ไขแล้ว: ${ticketStatusCounts.resolved}`,
+      '',
+      'Ticket owners',
+      ...(ticketAssigneeRows.length
+        ? ticketAssigneeRows.map(([name, count]) => `${name}: ${count}`)
+        : ['No active ticket owners']),
       `รหัสผู้ใช้: ${senderIdCount}`,
       `คะแนนเฉลี่ย: ${averageRating ? averageRating.toFixed(2) : '0.00'} / 5`,
       `คะแนนเชิงบวก: ${positivePercent}% ให้คะแนน 4-5`,
@@ -649,6 +674,43 @@ function SatisfactionPage() {
             <div className="mt-1 text-xs">{metric.detail}</div>
           </div>
         ))}
+      </div>
+
+      <div className="page-panel p-4">
+        <div className="font-semibold text-slate-900">Ticket owners</div>
+        <div className="mt-1 text-xs text-slate-500">Active tickets grouped by the admin taking care of them.</div>
+        <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-slate-600">
+              <tr>
+                <th className="px-3 py-2 text-left">Owner</th>
+                <th className="px-3 py-2 text-right">Active tickets</th>
+              </tr>
+            </thead>
+            <tbody>
+              {isTicketSummaryLoading ? (
+                <tr className="border-t border-slate-100">
+                  <td className="px-3 py-3 text-slate-500" colSpan="2">
+                    Loading ticket owners...
+                  </td>
+                </tr>
+              ) : ticketAssigneeRows.length ? (
+                ticketAssigneeRows.map(([name, count]) => (
+                  <tr key={name} className="border-t border-slate-100">
+                    <td className="px-3 py-2 font-medium text-slate-800">{name}</td>
+                    <td className="px-3 py-2 text-right text-slate-700">{count.toLocaleString()}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr className="border-t border-slate-100">
+                  <td className="px-3 py-3 text-slate-500" colSpan="2">
+                    No active ticket owners yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-4">

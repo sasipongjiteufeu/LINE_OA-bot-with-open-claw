@@ -8,6 +8,7 @@ type TicketRecord = {
   message: string;
   sourceType: string;
   status: string;
+  assignedTo: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -75,6 +76,7 @@ function createTicketRepository() {
         message: value.message ?? '',
         sourceType: value.sourceType ?? 'liff',
         status: value.status ?? 'new',
+        assignedTo: value.assignedTo ?? null,
         createdAt: now,
         updatedAt: now,
       };
@@ -261,6 +263,34 @@ describe('HandoffService', () => {
     await expect(
       service.hasActiveHumanHandoff('U305ea69929082c3f63e3de2aa330000a'),
     ).resolves.toBe(true);
+  });
+
+  it('stores the admin taking care of a ticket', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+
+    const ticket = await service.createTicket({
+      displayName: 'Beermn',
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Need help',
+      sourceType: 'liff',
+    });
+
+    const assignedTicket = await service.updateTicketStatus(ticket.id, {
+      assignedTo: 'May',
+    });
+
+    expect(assignedTicket.assignedTo).toBe('May');
+    await expect(service.getTicketById(ticket.id)).resolves.toEqual(
+      expect.objectContaining({
+        assignedTo: 'May',
+        status: 'in_progress',
+      }),
+    );
   });
 
   it('sends configured Botnoi intent triggers when a handoff starts and resolves', async () => {

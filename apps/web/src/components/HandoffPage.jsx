@@ -92,11 +92,12 @@ async function handoffRequest(path, { method = 'POST', body } = {}) {
   return data
 }
 
-function HandoffPage({ onToast = () => {} }) {
+function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
   const [tickets, setTickets] = useState([])
   const [selectedTicketId, setSelectedTicketId] = useState(null)
   const [statusFilter, setStatusFilter] = useState('all')
   const [replyDraft, setReplyDraft] = useState('')
+  const [assignedToDraft, setAssignedToDraft] = useState('')
   const [ticketMessages, setTicketMessages] = useState([])
   const [message, setMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
@@ -105,6 +106,7 @@ function HandoffPage({ onToast = () => {} }) {
   const [isLoadingMessages, setIsLoadingMessages] = useState(false)
   const [isSendingReply, setIsSendingReply] = useState(false)
   const [updatingStatus, setUpdatingStatus] = useState('')
+  const [isSavingAssignedTo, setIsSavingAssignedTo] = useState(false)
   const [deletingTicketId, setDeletingTicketId] = useState(null)
   const [deleteCandidate, setDeleteCandidate] = useState(null)
 
@@ -186,6 +188,7 @@ function HandoffPage({ onToast = () => {} }) {
   useEffect(() => {
     if (!selectedTicket) {
       setReplyDraft('')
+      setAssignedToDraft('')
       setTicketMessages([])
       return
     }
@@ -193,7 +196,8 @@ function HandoffPage({ onToast = () => {} }) {
     setReplyDraft(
       `สวัสดี ${selectedTicket.displayName || 'ค่ะ/ครับ'}\n\nเจ้าหน้าที่ได้รับข้อความของคุณแล้ว และจะช่วยดูแลต่อจากตรงนี้`,
     )
-  }, [selectedTicket?.id])
+    setAssignedToDraft(selectedTicket.assignedTo || currentUsername || '')
+  }, [currentUsername, selectedTicket?.id])
 
   useEffect(() => {
     if (!selectedTicket?.id) {
@@ -330,6 +334,35 @@ function HandoffPage({ onToast = () => {} }) {
     }
   }
 
+  async function handleSaveAssignedTo() {
+    if (!selectedTicket) {
+      return
+    }
+
+    setIsSavingAssignedTo(true)
+    setMessage('')
+    setErrorMessage('')
+
+    try {
+      const updatedTicket = await handoffRequest(`/handoff/tickets/${selectedTicket.id}`, {
+        method: 'PATCH',
+        body: { assignedTo: assignedToDraft.trim() },
+      })
+
+      setTickets((currentTickets) =>
+        currentTickets.map((ticket) => (ticket.id === updatedTicket.id ? updatedTicket : ticket)),
+      )
+      setSelectedTicketId(updatedTicket.id)
+      setAssignedToDraft(updatedTicket.assignedTo || '')
+      setMessage(`Ticket #${updatedTicket.id} assigned to ${updatedTicket.assignedTo || 'Nobody'}`)
+      onToast('Ticket owner saved')
+    } catch (error) {
+      setErrorMessage(error.message)
+    } finally {
+      setIsSavingAssignedTo(false)
+    }
+  }
+
   function handleOpenDeleteTicket(ticket) {
     setDeleteCandidate(ticket)
     setMessage('')
@@ -401,6 +434,13 @@ function HandoffPage({ onToast = () => {} }) {
     setErrorMessage('')
 
     try {
+      if (!selectedTicket.assignedTo && currentUsername.trim()) {
+        await handoffRequest(`/handoff/tickets/${selectedTicket.id}`, {
+          method: 'PATCH',
+          body: { assignedTo: currentUsername.trim() },
+        })
+      }
+
       const result = await handoffRequest(`/handoff/tickets/${selectedTicket.id}/reply`, {
         method: 'POST',
         body: { message: nextReply },
@@ -498,13 +538,14 @@ function HandoffPage({ onToast = () => {} }) {
           </div>
         ) : filteredTickets.length ? (
           <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-            <table className="w-full min-w-[52rem] text-sm">
+            <table className="w-full min-w-[58rem] text-sm">
               <thead className="bg-slate-50 text-slate-600">
                 <tr>
                   <th className="px-4 py-3 text-left">ผู้ใช้</th>
                   <th className="px-4 py-3 text-left">รายละเอียดปัญหา</th>
                   <th className="px-4 py-3 text-left">ส่งเมื่อ</th>
                   <th className="px-4 py-3 text-left">อัปเดตเมื่อ</th>
+                  <th className="px-4 py-3 text-left">Owner</th>
                   <th className="px-4 py-3 text-left">สถานะ</th>
                   <th className="px-4 py-3 text-right">การทำงาน</th>
                 </tr>
@@ -526,6 +567,7 @@ function HandoffPage({ onToast = () => {} }) {
                       </td>
                       <td className="px-4 py-3 text-slate-700">{formatDateTime(ticket.createdAt)}</td>
                       <td className="px-4 py-3 text-slate-700">{formatDateTime(ticket.updatedAt)}</td>
+                      <td className="px-4 py-3 text-slate-700">{ticket.assignedTo || 'Unassigned'}</td>
                       <td className="px-4 py-3">
                         <StatusBadge tone={getHandoffTone(ticket.status)}>
                           {formatStatus(ticket.status)}
@@ -606,6 +648,34 @@ function HandoffPage({ onToast = () => {} }) {
                   <StatusBadge tone={getHandoffTone(selectedTicket.status)}>
                     {formatStatus(selectedTicket.status)}
                   </StatusBadge>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                  Owner
+                </label>
+                <div className="mt-2 flex gap-2">
+                  <input
+                    type="text"
+                    value={assignedToDraft}
+                    onChange={(event) => setAssignedToDraft(event.target.value)}
+                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
+                    placeholder="Admin name"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveAssignedTo}
+                    disabled={isSavingAssignedTo}
+                    className="shrink-0 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+                  >
+                    {isSavingAssignedTo ? 'Saving...' : 'Save'}
+                  </button>
+                </div>
+                <div className="mt-1 text-xs text-slate-500">
+                  {selectedTicket.assignedTo
+                    ? `Taking care: ${selectedTicket.assignedTo}`
+                    : 'No one is assigned yet'}
                 </div>
               </div>
 

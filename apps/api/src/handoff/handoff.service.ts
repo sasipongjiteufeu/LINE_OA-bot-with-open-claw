@@ -25,6 +25,8 @@ export interface CreateHandoffTicketInput {
 
 export interface UpdateHandoffTicketStatusInput {
   status?: string;
+  assignedTo?: string | null;
+  assigned_to?: string | null;
 }
 
 export interface ReceiveUserLineMessageInput {
@@ -58,6 +60,7 @@ export interface HandoffTicketResponse {
   message: string;
   sourceType: string;
   status: string;
+  assignedTo: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -180,19 +183,39 @@ export class HandoffService {
     input: UpdateHandoffTicketStatusInput = {},
   ) {
     const status = input.status?.trim().toLowerCase();
+    const hasAssignedTo =
+      Object.prototype.hasOwnProperty.call(input, 'assignedTo') ||
+      Object.prototype.hasOwnProperty.call(input, 'assigned_to');
+    const assignedTo = this.firstTrimmedString(
+      input.assignedTo,
+      input.assigned_to,
+    );
 
-    if (!status || !ALLOWED_STATUSES.has(status)) {
+    if (status && !ALLOWED_STATUSES.has(status)) {
       throw new BadRequestException(
         'Status must be new, in_progress, or resolved.',
       );
     }
 
+    if (!status && !hasAssignedTo) {
+      throw new BadRequestException('Status or assignedTo is required.');
+    }
+
     const ticket = await this.getTicketEntityById(id);
     const previousStatus = ticket.status;
-    ticket.status = status;
+
+    if (status) {
+      ticket.status = status;
+    }
+
+    if (hasAssignedTo) {
+      ticket.assignedTo = assignedTo || null;
+    }
 
     const savedTicket = await this.handoffTicketRepository.save(ticket);
-    await this.syncBotnoiModeAfterStatusChange(savedTicket, previousStatus);
+    if (status && status !== previousStatus) {
+      await this.syncBotnoiModeAfterStatusChange(savedTicket, previousStatus);
+    }
     return this.toTicketResponse(savedTicket);
   }
 
@@ -449,6 +472,7 @@ export class HandoffService {
       message: ticket.message,
       sourceType: ticket.sourceType,
       status: ticket.status,
+      assignedTo: ticket.assignedTo,
       createdAt: ticket.createdAt.toISOString(),
       updatedAt: ticket.updatedAt.toISOString(),
     };
