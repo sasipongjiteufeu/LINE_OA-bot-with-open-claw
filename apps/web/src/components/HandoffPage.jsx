@@ -97,7 +97,6 @@ function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
   const [selectedTicketId, setSelectedTicketId] = useState(null)
   const [statusFilter, setStatusFilter] = useState('all')
   const [replyDraft, setReplyDraft] = useState('')
-  const [assignedToDraft, setAssignedToDraft] = useState('')
   const [ticketMessages, setTicketMessages] = useState([])
   const [message, setMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
@@ -106,7 +105,6 @@ function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
   const [isLoadingMessages, setIsLoadingMessages] = useState(false)
   const [isSendingReply, setIsSendingReply] = useState(false)
   const [updatingStatus, setUpdatingStatus] = useState('')
-  const [isSavingAssignedTo, setIsSavingAssignedTo] = useState(false)
   const [deletingTicketId, setDeletingTicketId] = useState(null)
   const [deleteCandidate, setDeleteCandidate] = useState(null)
 
@@ -188,7 +186,6 @@ function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
   useEffect(() => {
     if (!selectedTicket) {
       setReplyDraft('')
-      setAssignedToDraft('')
       setTicketMessages([])
       return
     }
@@ -196,8 +193,7 @@ function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
     setReplyDraft(
       `สวัสดี ${selectedTicket.displayName || 'ค่ะ/ครับ'}\n\nเจ้าหน้าที่ได้รับข้อความของคุณแล้ว และจะช่วยดูแลต่อจากตรงนี้`,
     )
-    setAssignedToDraft(selectedTicket.assignedTo || currentUsername || '')
-  }, [currentUsername, selectedTicket?.id])
+  }, [selectedTicket?.id])
 
   useEffect(() => {
     if (!selectedTicket?.id) {
@@ -316,9 +312,14 @@ function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
     setErrorMessage('')
 
     try {
+      const nextAssignedTo =
+        status === 'in_progress' || status === 'resolved' ? currentUsername.trim() : ''
       const updatedTicket = await handoffRequest(`/handoff/tickets/${selectedTicket.id}`, {
         method: 'PATCH',
-        body: { status },
+        body: {
+          status,
+          ...(nextAssignedTo ? { assignedTo: nextAssignedTo } : {}),
+        },
       })
 
       setTickets((currentTickets) =>
@@ -331,35 +332,6 @@ function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
       setErrorMessage(error.message)
     } finally {
       setUpdatingStatus('')
-    }
-  }
-
-  async function handleSaveAssignedTo() {
-    if (!selectedTicket) {
-      return
-    }
-
-    setIsSavingAssignedTo(true)
-    setMessage('')
-    setErrorMessage('')
-
-    try {
-      const updatedTicket = await handoffRequest(`/handoff/tickets/${selectedTicket.id}`, {
-        method: 'PATCH',
-        body: { assignedTo: assignedToDraft.trim() },
-      })
-
-      setTickets((currentTickets) =>
-        currentTickets.map((ticket) => (ticket.id === updatedTicket.id ? updatedTicket : ticket)),
-      )
-      setSelectedTicketId(updatedTicket.id)
-      setAssignedToDraft(updatedTicket.assignedTo || '')
-      setMessage(`Ticket #${updatedTicket.id} assigned to ${updatedTicket.assignedTo || 'Nobody'}`)
-      onToast('Ticket owner saved')
-    } catch (error) {
-      setErrorMessage(error.message)
-    } finally {
-      setIsSavingAssignedTo(false)
     }
   }
 
@@ -434,13 +406,6 @@ function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
     setErrorMessage('')
 
     try {
-      if (!selectedTicket.assignedTo && currentUsername.trim()) {
-        await handoffRequest(`/handoff/tickets/${selectedTicket.id}`, {
-          method: 'PATCH',
-          body: { assignedTo: currentUsername.trim() },
-        })
-      }
-
       const result = await handoffRequest(`/handoff/tickets/${selectedTicket.id}/reply`, {
         method: 'POST',
         body: { message: nextReply },
@@ -653,29 +618,10 @@ function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
 
               <div>
                 <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                  Owner
+                  Taking care
                 </label>
-                <div className="mt-2 flex gap-2">
-                  <input
-                    type="text"
-                    value={assignedToDraft}
-                    onChange={(event) => setAssignedToDraft(event.target.value)}
-                    className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
-                    placeholder="Admin name"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSaveAssignedTo}
-                    disabled={isSavingAssignedTo}
-                    className="shrink-0 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
-                  >
-                    {isSavingAssignedTo ? 'Saving...' : 'Save'}
-                  </button>
-                </div>
-                <div className="mt-1 text-xs text-slate-500">
-                  {selectedTicket.assignedTo
-                    ? `Taking care: ${selectedTicket.assignedTo}`
-                    : 'No one is assigned yet'}
+                <div className="mt-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                  {selectedTicket.assignedTo || 'No one yet'}
                 </div>
               </div>
 

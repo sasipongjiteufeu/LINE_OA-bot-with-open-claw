@@ -228,7 +228,10 @@ function App() {
       return false
     }
 
-    return window.localStorage.getItem(AUTH_STORAGE_KEY) === 'true'
+    return (
+      window.localStorage.getItem(AUTH_STORAGE_KEY) === 'true' &&
+      Boolean(window.localStorage.getItem(AUTH_USERNAME_STORAGE_KEY))
+    )
   })
   const [dashboardUsername, setDashboardUsername] = useState(() => {
     if (typeof window === 'undefined') {
