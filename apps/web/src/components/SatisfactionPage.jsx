@@ -127,23 +127,15 @@ function formatDateTime(value) {
   }
 }
 
-function escapePdfText(value) {
-  return String(value ?? '')
-    .replace(/[^\x20-\x7e]/g, '?')
-    .replace(/\\/g, '\\\\')
-    .replace(/\(/g, '\\(')
-    .replace(/\)/g, '\\)')
-}
-
-function wrapPdfLine(value, maxLength = 88) {
-  const words = String(value ?? '').split(/\s+/)
+function wrapCanvasLine(context, value, maxWidth) {
+  const words = String(value ?? '').split(/(\s+)/).filter(Boolean)
   const lines = []
   let currentLine = ''
 
   words.forEach((word) => {
-    const nextLine = currentLine ? `${currentLine} ${word}` : word
+    const nextLine = `${currentLine}${word}`
 
-    if (nextLine.length > maxLength && currentLine) {
+    if (context.measureText(nextLine).width > maxWidth && currentLine.trim()) {
       lines.push(currentLine)
       currentLine = word
       return
@@ -152,6 +144,17 @@ function wrapPdfLine(value, maxLength = 88) {
     currentLine = nextLine
   })
 
+  while (context.measureText(currentLine).width > maxWidth && currentLine.length > 1) {
+    let splitIndex = currentLine.length - 1
+
+    while (splitIndex > 1 && context.measureText(currentLine.slice(0, splitIndex)).width > maxWidth) {
+      splitIndex -= 1
+    }
+
+    lines.push(currentLine.slice(0, splitIndex))
+    currentLine = currentLine.slice(splitIndex)
+  }
+
   if (currentLine) {
     lines.push(currentLine)
   }
@@ -159,46 +162,112 @@ function wrapPdfLine(value, maxLength = 88) {
   return lines.length ? lines : ['']
 }
 
-function buildDashboardPdf(lines) {
+function createPdfBytes(parts) {
+  const encoder = new TextEncoder()
+  const encodedParts = parts.map((part) => (typeof part === 'string' ? encoder.encode(part) : part))
+  const length = encodedParts.reduce((total, part) => total + part.length, 0)
+  const bytes = new Uint8Array(length)
+  let offset = 0
+
+  encodedParts.forEach((part) => {
+    bytes.set(part, offset)
+    offset += part.length
+  })
+
+  return bytes
+}
+
+function base64ToBytes(value) {
+  const binary = atob(value)
+  const bytes = new Uint8Array(binary.length)
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+
+  return bytes
+}
+
+function buildImagePdf(imageBytes, imageWidth, imageHeight) {
   const pageHeight = 842
   const pageWidth = 595
-  const marginLeft = 48
-  const marginTop = 56
-  const lineHeight = 16
-  const contentLines = lines.flatMap((line) => wrapPdfLine(line))
-  const pageContent = contentLines
-    .slice(0, 45)
-    .map((line, index) => {
-      const y = pageHeight - marginTop - index * lineHeight
-      return `BT /F1 10 Tf ${marginLeft} ${y} Td (${escapePdfText(line)}) Tj ET`
-    })
-    .join('\n')
+  const content = `q ${pageWidth} 0 0 ${pageHeight} 0 0 cm /Im1 Do Q`
 
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    `<< /Length ${contentLines.length ? pageContent.length : 0} >>\nstream\n${pageContent}\nendstream`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >>`,
+    createPdfBytes([
+      `<< /Type /XObject /Subtype /Image /Width ${imageWidth} /Height ${imageHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imageBytes.length} >>\nstream\n`,
+      imageBytes,
+      '\nendstream',
+    ]),
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
   ]
 
-  let pdf = '%PDF-1.4\n'
+  const pdfParts = ['%PDF-1.4\n']
   const offsets = [0]
+  let byteLength = pdfParts[0].length
 
   objects.forEach((object, index) => {
-    offsets.push(pdf.length)
-    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`
+    offsets.push(byteLength)
+    const objectBytes = createPdfBytes([`${index + 1} 0 obj\n`, object, '\nendobj\n'])
+    pdfParts.push(objectBytes)
+    byteLength += objectBytes.length
   })
 
-  const xrefStart = pdf.length
-  pdf += `xref\n0 ${objects.length + 1}\n`
-  pdf += '0000000000 65535 f \n'
+  const xrefStart = byteLength
+  let xref = `xref\n0 ${objects.length + 1}\n`
+  xref += '0000000000 65535 f \n'
   offsets.slice(1).forEach((offset) => {
-    pdf += `${String(offset).padStart(10, '0')} 00000 n \n`
+    xref += `${String(offset).padStart(10, '0')} 00000 n \n`
   })
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`
+  xref += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`
+  pdfParts.push(xref)
 
-  return new Blob([pdf], { type: 'application/pdf' })
+  return new Blob([createPdfBytes(pdfParts)], { type: 'application/pdf' })
+}
+
+function buildDashboardPdf(lines) {
+  const scale = 2
+  const width = 794
+  const height = 1123
+  const marginX = 56
+  const marginY = 58
+  const lineHeight = 24
+  const canvas = document.createElement('canvas')
+
+  canvas.width = width * scale
+  canvas.height = height * scale
+
+  const context = canvas.getContext('2d')
+  context.scale(scale, scale)
+  context.fillStyle = '#ffffff'
+  context.fillRect(0, 0, width, height)
+  context.fillStyle = '#0f172a'
+  context.textBaseline = 'top'
+
+  let y = marginY
+  lines.forEach((line, index) => {
+    context.font =
+      index === 0
+        ? '700 22px "Segoe UI", Tahoma, sans-serif'
+        : '400 14px "Segoe UI", Tahoma, sans-serif'
+
+    wrapCanvasLine(context, line, width - marginX * 2).forEach((wrappedLine) => {
+      if (y + lineHeight > height - marginY) {
+        return
+      }
+
+      context.fillText(wrappedLine, marginX, y)
+      y += line ? lineHeight : lineHeight / 2
+    })
+  })
+
+  const imageUrl = canvas.toDataURL('image/jpeg', 0.92)
+  const imageBytes = base64ToBytes(imageUrl.split(',')[1])
+
+  return buildImagePdf(imageBytes, canvas.width, canvas.height)
 }
 
 function copyComputedStyles(source, target) {
