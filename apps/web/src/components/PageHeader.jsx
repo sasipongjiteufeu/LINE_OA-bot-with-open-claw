@@ -1,4 +1,7 @@
-function PageHeader({ page, onAction, onLogout }) {
+function PageHeader({ page, currentUser, onAction, onLogout }) {
+  const displayName = currentUser?.name || 'ระบบ'
+  const username = currentUser?.username || ''
+
   return (
     <header className="dashboard-header">
       <div>
@@ -6,7 +9,7 @@ function PageHeader({ page, onAction, onLogout }) {
         <p className="mt-2 text-sm text-slate-600">{page.description}</p>
       </div>
 
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {page.action ? (
           <button
             type="button"
@@ -16,6 +19,12 @@ function PageHeader({ page, onAction, onLogout }) {
             + {page.action}
           </button>
         ) : null}
+        <div className="min-w-0 rounded-xl border border-slate-200 bg-white/90 px-4 py-2 text-right shadow-sm">
+          <div className="max-w-48 truncate text-sm font-semibold text-slate-900">{displayName}</div>
+          {username ? (
+            <div className="max-w-48 truncate text-xs text-slate-500">@{username}</div>
+          ) : null}
+        </div>
         <button
           type="button"
           onClick={onLogout}

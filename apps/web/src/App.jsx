@@ -20,6 +20,7 @@ const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
   : {}
 const AUTH_STORAGE_KEY = 'lineoa-dashboard-authenticated'
 const AUTH_NAME_STORAGE_KEY = 'lineoa-dashboard-name'
+const AUTH_USER_STORAGE_KEY = 'lineoa-dashboard-user'
 const LIFF_ID = import.meta.env.VITE_LIFF_ID?.trim() || ''
 
 const pageComponents = {
@@ -116,6 +117,33 @@ async function authenticateDashboardUser(username, password) {
   return data.user || { name: null, username }
 }
 
+function normalizeDashboardUser(user = {}) {
+  return {
+    name: user.name || 'ระบบ',
+    username: user.username || '',
+  }
+}
+
+function readStoredDashboardUser() {
+  if (typeof window === 'undefined') {
+    return normalizeDashboardUser()
+  }
+
+  const storedUser = window.localStorage.getItem(AUTH_USER_STORAGE_KEY)
+
+  if (storedUser) {
+    try {
+      return normalizeDashboardUser(JSON.parse(storedUser))
+    } catch {
+      window.localStorage.removeItem(AUTH_USER_STORAGE_KEY)
+    }
+  }
+
+  return normalizeDashboardUser({
+    name: window.localStorage.getItem(AUTH_NAME_STORAGE_KEY),
+  })
+}
+
 function LoginPage({ onLogin, onToast = () => {} }) {
   const [form, setForm] = useState({
     username: '',
@@ -146,7 +174,7 @@ function LoginPage({ onLogin, onToast = () => {} }) {
         return
       }
 
-      onLogin(authenticatedUser.name || 'ระบบ')
+      onLogin(normalizeDashboardUser({ ...authenticatedUser, username }))
       onToast('Logged in')
     } catch (error) {
       setErrorMessage(error.message)
@@ -234,13 +262,7 @@ function App() {
 
     return window.localStorage.getItem(AUTH_STORAGE_KEY) === 'true'
   })
-  const [dashboardName, setDashboardName] = useState(() => {
-    if (typeof window === 'undefined') {
-      return 'ระบบ'
-    }
-
-    return window.localStorage.getItem(AUTH_NAME_STORAGE_KEY) || 'ระบบ'
-  })
+  const [dashboardUser, setDashboardUser] = useState(() => readStoredDashboardUser())
 
   useEffect(() => {
     if (!toastMessage) {
@@ -278,7 +300,7 @@ function App() {
         : activePage === 'handoff' || activePage === 'users'
         ? {
             onToast: setToastMessage,
-            currentAssigneeName: dashboardName,
+            currentAssigneeName: dashboardUser.name,
           }
         : {}
 
@@ -304,10 +326,12 @@ function App() {
     return (
       <>
         <LoginPage
-          onLogin={(name) => {
+          onLogin={(user) => {
+            const nextUser = normalizeDashboardUser(user)
             window.localStorage.setItem(AUTH_STORAGE_KEY, 'true')
-            window.localStorage.setItem(AUTH_NAME_STORAGE_KEY, name || 'ระบบ')
-            setDashboardName(name || 'ระบบ')
+            window.localStorage.setItem(AUTH_NAME_STORAGE_KEY, nextUser.name)
+            window.localStorage.setItem(AUTH_USER_STORAGE_KEY, JSON.stringify(nextUser))
+            setDashboardUser(nextUser)
             setIsAuthenticated(true)
           }}
           onToast={setToastMessage}
@@ -334,7 +358,8 @@ function App() {
   function handleLogout() {
     window.localStorage.removeItem(AUTH_STORAGE_KEY)
     window.localStorage.removeItem(AUTH_NAME_STORAGE_KEY)
-    setDashboardName('ระบบ')
+    window.localStorage.removeItem(AUTH_USER_STORAGE_KEY)
+    setDashboardUser(normalizeDashboardUser())
     setIsAuthenticated(false)
     setToastMessage('Logged out')
   }
@@ -351,7 +376,12 @@ function App() {
       </aside>
 
       <main className="dashboard-main">
-        <PageHeader page={page} onAction={handleHeaderAction} onLogout={handleLogout} />
+        <PageHeader
+          page={page}
+          currentUser={dashboardUser}
+          onAction={handleHeaderAction}
+          onLogout={handleLogout}
+        />
         <div className="space-y-6">
           <ActivePage {...activePageProps} />
         </div>
