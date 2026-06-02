@@ -17,6 +17,9 @@ export class Login {
   @Column({ name: 'password_hash', type: 'varchar', length: 255 })
   passwordHash!: string;
 
+  @Column({ name: 'name', type: 'varchar', length: 255, nullable: true })
+  name!: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;
 

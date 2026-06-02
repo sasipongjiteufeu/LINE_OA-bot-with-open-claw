@@ -56,7 +56,7 @@ function getTicketAssigneeCounts(tickets = []) {
       return counts
     }
 
-    const assignedTo = String(ticket?.assignedTo || '').trim() || 'Unassigned'
+    const assignedTo = String(ticket?.assignedTo || '').trim() || 'ระบบ'
     counts[assignedTo] = (counts[assignedTo] || 0) + 1
     return counts
   }, {})
@@ -461,10 +461,10 @@ function SatisfactionPage() {
       `ทิกเก็ตกำลังดำเนินการ: ${ticketStatusCounts.in_progress}`,
       `ทิกเก็ตแก้ไขแล้ว: ${ticketStatusCounts.resolved}`,
       '',
-      'Ticket owners',
+      'ผู้รับงาน',
       ...(ticketAssigneeRows.length
         ? ticketAssigneeRows.map(([name, count]) => `${name}: ${count}`)
-        : ['No active ticket owners']),
+        : ['ไม่มีผู้รับงานที่มีทิกเก็ตเปิดอยู่']),
       `รหัสผู้ใช้: ${senderIdCount}`,
       `คะแนนเฉลี่ย: ${averageRating ? averageRating.toFixed(2) : '0.00'} / 5`,
       `คะแนนเชิงบวก: ${positivePercent}% ให้คะแนน 4-5`,
@@ -677,13 +677,13 @@ function SatisfactionPage() {
       </div>
 
       <div className="page-panel p-4">
-        <div className="font-semibold text-slate-900">Ticket owners</div>
-        <div className="mt-1 text-xs text-slate-500">Active tickets grouped by the admin taking care of them.</div>
+        <div className="font-semibold text-slate-900">ผู้รับงาน</div>
+        <div className="mt-1 text-xs text-slate-500">ทิกเก็ตที่ยังเปิดอยู่ แยกตามผู้รับงาน</div>
         <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-slate-600">
               <tr>
-                <th className="px-3 py-2 text-left">Owner</th>
+                <th className="px-3 py-2 text-left">ผู้รับงาน</th>
                 <th className="px-3 py-2 text-right">Active tickets</th>
               </tr>
             </thead>
@@ -691,7 +691,7 @@ function SatisfactionPage() {
               {isTicketSummaryLoading ? (
                 <tr className="border-t border-slate-100">
                   <td className="px-3 py-3 text-slate-500" colSpan="2">
-                    Loading ticket owners...
+                    กำลังโหลดผู้รับงาน...
                   </td>
                 </tr>
               ) : ticketAssigneeRows.length ? (
@@ -704,7 +704,7 @@ function SatisfactionPage() {
               ) : (
                 <tr className="border-t border-slate-100">
                   <td className="px-3 py-3 text-slate-500" colSpan="2">
-                    No active ticket owners yet.
+                    ยังไม่มีผู้รับงานที่มีทิกเก็ตเปิดอยู่
                   </td>
                 </tr>
               )}

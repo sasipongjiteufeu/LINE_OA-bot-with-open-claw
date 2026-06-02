@@ -92,7 +92,7 @@ async function handoffRequest(path, { method = 'POST', body } = {}) {
   return data
 }
 
-function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
+function HandoffPage({ onToast = () => {}, currentAssigneeName = 'ระบบ' }) {
   const [tickets, setTickets] = useState([])
   const [selectedTicketId, setSelectedTicketId] = useState(null)
   const [statusFilter, setStatusFilter] = useState('all')
@@ -313,7 +313,9 @@ function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
 
     try {
       const nextAssignedTo =
-        status === 'in_progress' || status === 'resolved' ? currentUsername.trim() : ''
+        status === 'in_progress' || status === 'resolved'
+          ? currentAssigneeName.trim() || 'ระบบ'
+          : ''
       const updatedTicket = await handoffRequest(`/handoff/tickets/${selectedTicket.id}`, {
         method: 'PATCH',
         body: {
@@ -510,7 +512,7 @@ function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
                   <th className="px-4 py-3 text-left">รายละเอียดปัญหา</th>
                   <th className="px-4 py-3 text-left">ส่งเมื่อ</th>
                   <th className="px-4 py-3 text-left">อัปเดตเมื่อ</th>
-                  <th className="px-4 py-3 text-left">Owner</th>
+                  <th className="px-4 py-3 text-left">ผู้รับงาน</th>
                   <th className="px-4 py-3 text-left">สถานะ</th>
                   <th className="px-4 py-3 text-right">การทำงาน</th>
                 </tr>
@@ -532,7 +534,7 @@ function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
                       </td>
                       <td className="px-4 py-3 text-slate-700">{formatDateTime(ticket.createdAt)}</td>
                       <td className="px-4 py-3 text-slate-700">{formatDateTime(ticket.updatedAt)}</td>
-                      <td className="px-4 py-3 text-slate-700">{ticket.assignedTo || 'Unassigned'}</td>
+                      <td className="px-4 py-3 text-slate-700">{ticket.assignedTo || 'ระบบ'}</td>
                       <td className="px-4 py-3">
                         <StatusBadge tone={getHandoffTone(ticket.status)}>
                           {formatStatus(ticket.status)}
@@ -618,10 +620,10 @@ function HandoffPage({ onToast = () => {}, currentUsername = '' }) {
 
               <div>
                 <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                  Taking care
+                  ผู้รับงาน
                 </label>
                 <div className="mt-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-                  {selectedTicket.assignedTo || 'No one yet'}
+                  {selectedTicket.assignedTo || 'ระบบ'}
                 </div>
               </div>
 

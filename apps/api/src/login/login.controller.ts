@@ -19,11 +19,14 @@ export class LoginController {
 
   @Post('authenticate')
   async authenticate(@Body() createLoginDto: CreateLoginDto) {
+    const user = await this.loginService.authenticate(
+      createLoginDto.username || '',
+      createLoginDto.password || '',
+    );
+
     return {
-      authenticated: await this.loginService.verifyPassword(
-        createLoginDto.username || '',
-        createLoginDto.password || '',
-      ),
+      authenticated: Boolean(user),
+      user,
     };
   }
 

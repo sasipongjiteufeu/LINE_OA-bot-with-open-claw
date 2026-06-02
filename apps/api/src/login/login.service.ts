@@ -20,6 +20,7 @@ const PASSWORD_KEY_LENGTH = 64;
 export interface PublicLoginUser {
   createdAt: string;
   id: string;
+  name: string | null;
   updatedAt: string;
   username: string;
 }
@@ -61,12 +62,14 @@ export class LoginService implements OnApplicationBootstrap {
   }
 
   async create(createLoginDto: CreateLoginDto): Promise<PublicLoginUser> {
+    const name = this.normalizeName(createLoginDto.name);
     const username = this.normalizeUsername(createLoginDto.username);
     const password = this.normalizePassword(createLoginDto.password, true);
 
     await this.assertUsernameAvailable(username);
 
     const user = await this.loginRepository.save({
+      name,
       usernameEncrypted: this.encrypt(username),
       passwordHash: await this.hashPassword(password),
     });
@@ -79,6 +82,10 @@ export class LoginService implements OnApplicationBootstrap {
     updateLoginDto: UpdateLoginDto,
   ): Promise<PublicLoginUser> {
     const user = await this.findEntity(id);
+    const nextName =
+      updateLoginDto.name === undefined
+        ? user.name
+        : this.normalizeName(updateLoginDto.name);
     const nextUsername =
       updateLoginDto.username === undefined
         ? this.decrypt(user.usernameEncrypted)
@@ -89,6 +96,8 @@ export class LoginService implements OnApplicationBootstrap {
       await this.assertUsernameAvailable(nextUsername, user.id);
       user.usernameEncrypted = this.encrypt(nextUsername);
     }
+
+    user.name = nextName;
 
     if (nextPassword) {
       user.passwordHash = await this.hashPassword(nextPassword);
@@ -112,6 +121,10 @@ export class LoginService implements OnApplicationBootstrap {
   }
 
   async verifyPassword(username: string, password: string) {
+    return Boolean(await this.authenticate(username, password));
+  }
+
+  async authenticate(username: string, password: string) {
     const normalizedUsername = this.normalizeUsername(username);
     const normalizedPassword = this.normalizePassword(password, true);
     const users = await this.loginRepository.find();
@@ -121,10 +134,14 @@ export class LoginService implements OnApplicationBootstrap {
     );
 
     if (!user) {
-      return false;
+      return null;
     }
 
-    return this.comparePassword(normalizedPassword, user.passwordHash);
+    if (!(await this.comparePassword(normalizedPassword, user.passwordHash))) {
+      return null;
+    }
+
+    return this.toPublicUser(user);
   }
 
   private async ensureSeedLoginUser() {
@@ -138,6 +155,7 @@ export class LoginService implements OnApplicationBootstrap {
     }
 
     await this.loginRepository.save({
+      name: null,
       usernameEncrypted: this.encrypt(DEFAULT_SEED_USERNAME),
       passwordHash: await this.hashPassword(DEFAULT_SEED_PASSWORD),
     });
@@ -262,6 +280,28 @@ export class LoginService implements OnApplicationBootstrap {
     return password;
   }
 
+  private normalizeName(name: unknown) {
+    if (name === undefined || name === null) {
+      return null;
+    }
+
+    if (typeof name !== 'string') {
+      throw new BadRequestException('Name must be text.');
+    }
+
+    const normalizedName = name.trim();
+
+    if (!normalizedName) {
+      return null;
+    }
+
+    if (normalizedName.length > 120) {
+      throw new BadRequestException('Name must be 120 characters or fewer.');
+    }
+
+    return normalizedName;
+  }
+
   private normalizeUsername(username: unknown) {
     if (typeof username !== 'string') {
       throw new BadRequestException('Username is required.');
@@ -284,6 +324,7 @@ export class LoginService implements OnApplicationBootstrap {
     return {
       createdAt: user.createdAt.toISOString(),
       id: user.id,
+      name: user.name || null,
       updatedAt: user.updatedAt.toISOString(),
       username: this.decrypt(user.usernameEncrypted),
     };

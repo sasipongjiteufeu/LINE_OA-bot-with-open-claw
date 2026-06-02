@@ -8,6 +8,7 @@ const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
   ? { 'ngrok-skip-browser-warning': '1' }
   : {}
 const EMPTY_FORM = {
+  name: '',
   password: '',
   username: '',
 }
@@ -147,6 +148,7 @@ function UsersPage({ onToast = () => {} }) {
   function handleEditUser(user) {
     setEditingUserId(user.id)
     setForm({
+      name: user.name || '',
       password: '',
       username: user.username,
     })
@@ -158,6 +160,7 @@ function UsersPage({ onToast = () => {} }) {
     event.preventDefault()
 
     const username = form.username.trim()
+    const name = form.name.trim()
     const password = form.password
 
     if (!username) {
@@ -180,6 +183,7 @@ function UsersPage({ onToast = () => {} }) {
       const savedUser = await loginRequest(isEditing ? `/login/${editingUserId}` : '/login', {
         method: isEditing ? 'PATCH' : 'POST',
         body: {
+          name,
           username,
           ...(password ? { password } : {}),
         },
@@ -225,6 +229,27 @@ function UsersPage({ onToast = () => {} }) {
           </div>
 
           <div className="mt-5 grid grid-cols-1 gap-4">
+            <div>
+              <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+                ชื่อ
+              </label>
+              <input
+                type="text"
+                value={form.name}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    name: event.target.value,
+                  }))
+                }
+                className="mt-2 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
+                placeholder="ชื่อผู้รับงาน"
+              />
+              <div className="mt-2 text-xs text-slate-500">
+                ใช้เป็นชื่อผู้รับงานเมื่อแอดมินรับงานหรือปิดทิกเก็ต ถ้าเว้นว่างจะใช้ ระบบ
+              </div>
+            </div>
+
             <div>
               <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
                 Username
@@ -321,6 +346,7 @@ function UsersPage({ onToast = () => {} }) {
               <table className="w-full min-w-[46rem] text-sm">
                 <thead className="bg-slate-50 text-slate-600">
                   <tr>
+                    <th className="px-4 py-3 text-left">ชื่อ</th>
                     <th className="px-4 py-3 text-left">Username</th>
                     <th className="px-4 py-3 text-left">Password</th>
                     <th className="px-4 py-3 text-left">Updated</th>
@@ -330,6 +356,7 @@ function UsersPage({ onToast = () => {} }) {
                 <tbody>
                   {users.map((user) => (
                     <tr key={user.id} className="border-t border-slate-100 align-top">
+                      <td className="px-4 py-3 font-medium text-slate-900">{user.name || 'ระบบ'}</td>
                       <td className="px-4 py-3 font-medium text-slate-900">{user.username}</td>
                       <td className="px-4 py-3 text-slate-500">Encrypted hash stored</td>
                       <td className="px-4 py-3 text-slate-700">{formatDateTime(user.updatedAt)}</td>
