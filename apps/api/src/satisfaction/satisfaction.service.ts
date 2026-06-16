@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
+import { HandoffMessage } from '../handoff/entities/handoff-message.entity';
+import { HandoffTicket } from '../handoff/entities/handoff-ticket.entity';
 import { SatisfactionFeedback } from './entities/satisfaction-feedback.entity';
 
 export interface CreateSatisfactionFeedbackInput {
@@ -23,11 +25,18 @@ export interface SatisfactionReportResponse {
   total: number;
   ticketCount: number;
   senderIdCount: number;
+  messageCount: number;
+  newUserCount: number;
   averageRating: number;
   positive: number;
   negative: number;
   distribution: Record<number, number>;
   recentFeedback: SatisfactionFeedbackResponse[];
+  feedback: SatisfactionFeedbackResponse[];
+  tickets: HandoffTicketReportResponse[];
+  messages: HandoffMessageReportResponse[];
+  messageTypes: Record<string, number>;
+  ticketStatuses: Record<string, number>;
   filters: {
     from: string | null;
     to: string | null;
@@ -39,11 +48,42 @@ export interface SatisfactionReportFilterInput {
   to?: string;
 }
 
+export interface HandoffTicketReportResponse {
+  id: number;
+  displayName: string;
+  lineUserId: string | null;
+  message: string;
+  sourceType: string;
+  status: string;
+  assignedTo: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HandoffMessageReportResponse {
+  id: number;
+  ticketId: number | null;
+  senderType: string;
+  lineUserId: string | null;
+  message: string;
+  createdAt: string;
+}
+
+interface ParsedReportDateRange {
+  operator: ReturnType<SatisfactionService['buildDateOperator']> | null;
+  from: Date | null;
+  to: Date | null;
+}
+
 @Injectable()
 export class SatisfactionService {
   constructor(
     @InjectRepository(SatisfactionFeedback)
     private readonly satisfactionFeedbackRepository: Repository<SatisfactionFeedback>,
+    @InjectRepository(HandoffTicket)
+    private readonly handoffTicketRepository: Repository<HandoffTicket>,
+    @InjectRepository(HandoffMessage)
+    private readonly handoffMessageRepository: Repository<HandoffMessage>,
   ) {}
 
   async createFeedback(input: CreateSatisfactionFeedbackInput = {}) {
@@ -63,19 +103,54 @@ export class SatisfactionService {
     return this.toFeedbackResponse(savedFeedback);
   }
 
-  async getReport(filters: SatisfactionReportFilterInput = {}): Promise<SatisfactionReportResponse> {
+  async getReport(
+    filters: SatisfactionReportFilterInput = {},
+  ): Promise<SatisfactionReportResponse> {
     const dateRange = this.parseDateRange(filters);
-    const feedback = await this.satisfactionFeedbackRepository.find({
-      where: dateRange
-        ? {
-            createdAt: dateRange,
-          }
-        : undefined,
-      order: {
-        createdAt: 'DESC',
-        id: 'DESC',
-      },
-    });
+    const [feedback, tickets, messages, allTickets] = await Promise.all([
+      this.satisfactionFeedbackRepository.find({
+        where: dateRange.operator
+          ? {
+              createdAt: dateRange.operator,
+            }
+          : undefined,
+        order: {
+          createdAt: 'DESC',
+          id: 'DESC',
+        },
+      }),
+      this.handoffTicketRepository.find({
+        where: dateRange.operator
+          ? {
+              createdAt: dateRange.operator,
+            }
+          : undefined,
+        order: {
+          createdAt: 'DESC',
+          id: 'DESC',
+        },
+      }),
+      this.handoffMessageRepository.find({
+        where: dateRange.operator
+          ? {
+              createdAt: dateRange.operator,
+            }
+          : undefined,
+        relations: {
+          ticket: true,
+        },
+        order: {
+          createdAt: 'DESC',
+          id: 'DESC',
+        },
+      }),
+      this.handoffTicketRepository.find({
+        order: {
+          createdAt: 'ASC',
+          id: 'ASC',
+        },
+      }),
+    ]);
 
     const distribution = {
       1: 0,
@@ -89,10 +164,26 @@ export class SatisfactionService {
     let positive = 0;
     let negative = 0;
     const uniqueReferences = new Set<string>();
+    const uniqueLineUsers = new Set<string>();
+    const ticketStatuses: Record<string, number> = {
+      new: 0,
+      in_progress: 0,
+      resolved: 0,
+    };
+    const messageTypes: Record<string, number> = {
+      user: 0,
+      admin: 0,
+      system: 0,
+    };
 
     feedback.forEach((item) => {
-      distribution[item.rating] = (distribution[item.rating] || 0) + 1;
-      ratingTotal += item.rating;
+      const rating = Number(item.rating);
+
+      if (rating >= 1 && rating <= 5) {
+        distribution[rating] += 1;
+      }
+
+      ratingTotal += rating;
 
       if (item.reference) {
         uniqueReferences.add(item.reference);
@@ -105,15 +196,49 @@ export class SatisfactionService {
       }
     });
 
+    tickets.forEach((ticket) => {
+      const status = ticket.status || 'unknown';
+      ticketStatuses[status] = (ticketStatuses[status] || 0) + 1;
+
+      if (ticket.lineUserId) {
+        uniqueLineUsers.add(ticket.lineUserId);
+      }
+    });
+
+    messages.forEach((message) => {
+      const senderType = message.senderType || 'unknown';
+      messageTypes[senderType] = (messageTypes[senderType] || 0) + 1;
+
+      if (message.lineUserId) {
+        uniqueLineUsers.add(message.lineUserId);
+      }
+    });
+
+    const newUserCount = this.countNewUsersInRange(allTickets, dateRange);
+    const mappedFeedback = feedback.map((item) =>
+      this.toFeedbackResponse(item),
+    );
+
     return {
       total: feedback.length,
       ticketCount: uniqueReferences.size,
-      senderIdCount: uniqueReferences.size,
-      averageRating: feedback.length ? Number((ratingTotal / feedback.length).toFixed(2)) : 0,
+      senderIdCount: uniqueLineUsers.size || uniqueReferences.size,
+      messageCount: messages.length,
+      newUserCount,
+      averageRating: feedback.length
+        ? Number((ratingTotal / feedback.length).toFixed(2))
+        : 0,
       positive,
       negative,
       distribution,
-      recentFeedback: feedback.slice(0, 20).map((item) => this.toFeedbackResponse(item)),
+      recentFeedback: mappedFeedback.slice(0, 20),
+      feedback: mappedFeedback,
+      tickets: tickets.map((ticket) => this.toTicketReportResponse(ticket)),
+      messages: messages.map((message) =>
+        this.toMessageReportResponse(message),
+      ),
+      messageTypes,
+      ticketStatuses,
       filters: {
         from: filters.from?.trim() || null,
         to: filters.to?.trim() || null,
@@ -121,14 +246,26 @@ export class SatisfactionService {
     };
   }
 
-  private parseDateRange(filters: SatisfactionReportFilterInput) {
+  private parseDateRange(
+    filters: SatisfactionReportFilterInput,
+  ): ParsedReportDateRange {
     const from = this.parseDate(filters.from, 'from');
     const to = this.parseDate(filters.to, 'to');
 
     if (from && to && from > to) {
-      throw new BadRequestException('From date must be before or equal to to date.');
+      throw new BadRequestException(
+        'From date must be before or equal to to date.',
+      );
     }
 
+    return {
+      operator: this.buildDateOperator(from, to),
+      from,
+      to,
+    };
+  }
+
+  private buildDateOperator(from: Date | null, to: Date | null) {
     if (from && to) {
       return Between(from, to);
     }
@@ -144,6 +281,43 @@ export class SatisfactionService {
     return null;
   }
 
+  private countNewUsersInRange(
+    tickets: HandoffTicket[],
+    dateRange: ParsedReportDateRange,
+  ) {
+    const firstTicketByLineUser = new Map<string, HandoffTicket>();
+
+    tickets.forEach((ticket) => {
+      if (!ticket.lineUserId) {
+        return;
+      }
+
+      if (!firstTicketByLineUser.has(ticket.lineUserId)) {
+        firstTicketByLineUser.set(ticket.lineUserId, ticket);
+      }
+    });
+
+    return Array.from(firstTicketByLineUser.values()).filter((ticket) => {
+      if (!dateRange.from && !dateRange.to) {
+        return true;
+      }
+
+      return this.isDateInRange(ticket.createdAt, dateRange);
+    }).length;
+  }
+
+  private isDateInRange(date: Date, dateRange: ParsedReportDateRange) {
+    if (dateRange.from && date < dateRange.from) {
+      return false;
+    }
+
+    if (dateRange.to && date > dateRange.to) {
+      return false;
+    }
+
+    return true;
+  }
+
   private parseDate(value: string | undefined, boundary: 'from' | 'to') {
     const normalizedValue = value?.trim();
 
@@ -152,7 +326,9 @@ export class SatisfactionService {
     }
 
     const date = new Date(
-      boundary === 'to' ? `${normalizedValue}T23:59:59.999Z` : `${normalizedValue}T00:00:00.000Z`,
+      boundary === 'to'
+        ? `${normalizedValue}T23:59:59.999Z`
+        : `${normalizedValue}T00:00:00.000Z`,
     );
 
     if (Number.isNaN(date.getTime())) {
@@ -162,7 +338,9 @@ export class SatisfactionService {
     return date;
   }
 
-  private toFeedbackResponse(feedback: SatisfactionFeedback): SatisfactionFeedbackResponse {
+  private toFeedbackResponse(
+    feedback: SatisfactionFeedback,
+  ): SatisfactionFeedbackResponse {
     return {
       id: feedback.id,
       rating: feedback.rating,
@@ -170,6 +348,35 @@ export class SatisfactionService {
       comment: feedback.comment,
       sourceType: feedback.sourceType,
       createdAt: feedback.createdAt.toISOString(),
+    };
+  }
+
+  private toTicketReportResponse(
+    ticket: HandoffTicket,
+  ): HandoffTicketReportResponse {
+    return {
+      id: ticket.id,
+      displayName: ticket.displayName,
+      lineUserId: ticket.lineUserId,
+      message: ticket.message,
+      sourceType: ticket.sourceType,
+      status: ticket.status,
+      assignedTo: ticket.assignedTo,
+      createdAt: ticket.createdAt.toISOString(),
+      updatedAt: ticket.updatedAt.toISOString(),
+    };
+  }
+
+  private toMessageReportResponse(
+    message: HandoffMessage,
+  ): HandoffMessageReportResponse {
+    return {
+      id: message.id,
+      ticketId: message.ticket?.id || null,
+      senderType: message.senderType,
+      lineUserId: message.lineUserId,
+      message: message.message,
+      createdAt: message.createdAt.toISOString(),
     };
   }
 }

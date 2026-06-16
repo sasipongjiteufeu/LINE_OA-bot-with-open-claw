@@ -302,6 +302,10 @@ function App() {
             onToast: setToastMessage,
             currentAssigneeName: dashboardUser.name,
           }
+        : activePage === 'satisfaction'
+        ? {
+            currentUser: dashboardUser,
+          }
         : {}
 
   if (standaloneView === 'handoff-intake') {

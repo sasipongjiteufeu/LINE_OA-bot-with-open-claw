@@ -7,70 +7,18 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:300
 const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
   ? { 'ngrok-skip-browser-warning': '1' }
   : {}
+const PAGE_SIZE = 12
 
-const TICKET_STATUS_METRICS = [
-  {
-    key: 'new',
-    label: 'ใหม่',
-    detail: 'ทิกเก็ตที่รอเจ้าหน้าที่ตรวจสอบ',
-    tone: 'border-rose-200 bg-rose-50 text-rose-700',
-  },
-  {
-    key: 'in_progress',
-    label: 'กำลังดำเนินการ',
-    detail: 'ทิกเก็ตที่อยู่ระหว่างดูแล',
-    tone: 'border-amber-200 bg-amber-50 text-amber-700',
-  },
-  {
-    key: 'resolved',
-    label: 'แก้ไขแล้ว',
-    detail: 'ทิกเก็ตที่ดำเนินการเสร็จแล้ว',
-    tone: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-  },
-]
-
-function getTicketStatusCounts(tickets = []) {
-  return tickets.reduce(
-    (counts, ticket) => {
-      const status = String(ticket?.status || 'new').trim().toLowerCase()
-
-      if (status in counts) {
-        counts[status] += 1
-      }
-
-      return counts
-    },
-    {
-      new: 0,
-      in_progress: 0,
-      resolved: 0,
-    },
-  )
+const STATUS_LABELS = {
+  new: 'ใหม่',
+  in_progress: 'กำลังดำเนินการ',
+  resolved: 'แก้ไขแล้ว',
 }
 
-function getTicketAssigneeNames(value) {
-  return String(value || '')
-    .split(',')
-    .map((name) => name.trim())
-    .filter(Boolean)
-}
-
-function getTicketAssigneeCounts(tickets = []) {
-  return tickets.reduce((counts, ticket) => {
-    const status = String(ticket?.status || 'new').trim().toLowerCase()
-
-    if (status === 'resolved') {
-      return counts
-    }
-
-    const assignees = getTicketAssigneeNames(ticket?.assignedTo)
-
-    ;(assignees.length ? assignees : ['ระบบ']).forEach((assignedTo) => {
-      counts[assignedTo] = (counts[assignedTo] || 0) + 1
-    })
-
-    return counts
-  }, {})
+const SENDER_TYPE_LABELS = {
+  user: 'ผู้ใช้งาน LINE',
+  admin: 'เจ้าหน้าที่',
+  system: 'ระบบ',
 }
 
 async function dashboardRequest(path, { body } = {}) {
@@ -118,13 +66,47 @@ function formatDateTime(value) {
   }
 
   try {
-    return new Intl.DateTimeFormat('en', {
+    return new Intl.DateTimeFormat('th-TH', {
       dateStyle: 'medium',
       timeStyle: 'short',
     }).format(new Date(value))
   } catch {
     return value
   }
+}
+
+function formatDate(value) {
+  if (!value) {
+    return ''
+  }
+
+  try {
+    return new Intl.DateTimeFormat('th-TH', {
+      dateStyle: 'medium',
+    }).format(new Date(`${value}T00:00:00`))
+  } catch {
+    return value
+  }
+}
+
+function formatNumber(value) {
+  return Number(value || 0).toLocaleString('th-TH')
+}
+
+function getReportPeriod(filters = {}) {
+  if (filters.from && filters.to) {
+    return `${formatDate(filters.from)} - ${formatDate(filters.to)}`
+  }
+
+  if (filters.from) {
+    return `ตั้งแต่ ${formatDate(filters.from)}`
+  }
+
+  if (filters.to) {
+    return `ถึง ${formatDate(filters.to)}`
+  }
+
+  return 'ข้อมูลทั้งหมด'
 }
 
 function wrapCanvasLine(context, value, maxWidth) {
@@ -192,7 +174,6 @@ function buildImagePdf(imageBytes, imageWidth, imageHeight) {
   const pageHeight = 842
   const pageWidth = 595
   const content = `q ${pageWidth} 0 0 ${pageHeight} 0 0 cm /Im1 Do Q`
-
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
@@ -292,25 +273,331 @@ function loadImage(source) {
   })
 }
 
-function SatisfactionPage() {
+function normalizeReportRows(report) {
+  const feedbackRows = (report?.feedback || []).map((item) => ({
+    id: `feedback-${item.id}`,
+    createdAt: item.createdAt,
+    type: 'คะแนนความพึงพอใจ',
+    detail: `${item.rating} / 5${item.comment ? ` - ${item.comment}` : ''}`,
+    relatedUser: item.reference || '-',
+    status: item.rating >= 4 ? 'เชิงบวก' : item.rating <= 2 ? 'ต้องติดตาม' : 'ปานกลาง',
+  }))
+  const ticketRows = (report?.tickets || []).map((item) => ({
+    id: `ticket-${item.id}`,
+    createdAt: item.createdAt,
+    type: 'ทิกเก็ตส่งต่อ',
+    detail: item.message || '-',
+    relatedUser: item.displayName || item.lineUserId || '-',
+    status: STATUS_LABELS[item.status] || item.status || '-',
+  }))
+  const messageRows = (report?.messages || []).map((item) => ({
+    id: `message-${item.id}`,
+    createdAt: item.createdAt,
+    type: `ข้อความ (${SENDER_TYPE_LABELS[item.senderType] || item.senderType || '-'})`,
+    detail: item.message || '-',
+    relatedUser: item.lineUserId || (item.ticketId ? `Ticket #${item.ticketId}` : '-'),
+    status: item.senderType || '-',
+  }))
+
+  return [...feedbackRows, ...ticketRows, ...messageRows].sort(
+    (left, right) => new Date(right.createdAt) - new Date(left.createdAt),
+  )
+}
+
+function ReportHeader({ currentUser, generatedAt, period }) {
+  const name = currentUser?.name || 'ระบบ'
+  const email = currentUser?.email || currentUser?.username || 'ไม่มีข้อมูล'
+  const role = currentUser?.role || 'ไม่มีข้อมูล'
+
+  return (
+    <section className="report-header rounded-lg border border-slate-200 bg-white p-5">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+            LINE OA Dashboard Report
+          </div>
+          <h2 className="mt-2 text-2xl font-bold text-slate-950">รายงานสรุประบบ LINE</h2>
+          <p className="mt-2 text-sm text-slate-600">ช่วงข้อมูล: {period}</p>
+        </div>
+        <dl className="grid gap-2 text-sm text-slate-700 sm:grid-cols-2 lg:min-w-[28rem]">
+          <div>
+            <dt className="text-xs font-semibold text-slate-500">ออกรายงานโดย</dt>
+            <dd className="mt-1 font-semibold text-slate-900">{name}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold text-slate-500">อีเมล/บัญชี</dt>
+            <dd className="mt-1 break-all font-semibold text-slate-900">{email}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold text-slate-500">บทบาท/ตำแหน่ง</dt>
+            <dd className="mt-1 font-semibold text-slate-900">{role}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold text-slate-500">วันที่ออกรายงาน</dt>
+            <dd className="mt-1 font-semibold text-slate-900">{formatDateTime(generatedAt)}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  )
+}
+
+function ReportFilter({ filters, isLoading, onChange, onApply, onClear, onPrint, onExportPdf, onExportScreenshot }) {
+  return (
+    <form className="no-print page-panel p-4" onSubmit={onApply}>
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1fr_1fr_auto] xl:items-end">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <label className="block">
+            <span className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+              วันที่เริ่มต้น
+            </span>
+            <input
+              type="date"
+              value={filters.from}
+              max={filters.to || undefined}
+              onChange={(event) => onChange('from', event.target.value)}
+              className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-500 focus:ring-4 focus:ring-slate-100"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+              วันที่สิ้นสุด
+            </span>
+            <input
+              type="date"
+              value={filters.to}
+              min={filters.from || undefined}
+              onChange={(event) => onChange('to', event.target.value)}
+              className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-500 focus:ring-4 focus:ring-slate-100"
+            />
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+          >
+            แสดงรายงาน
+          </button>
+          <button
+            type="button"
+            onClick={onClear}
+            className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            ล้างค่า
+          </button>
+          <button
+            type="button"
+            onClick={onPrint}
+            disabled={isLoading}
+            className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+          >
+            Print / Save as PDF
+          </button>
+          <button
+            type="button"
+            onClick={onExportPdf}
+            disabled={isLoading}
+            className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+          >
+            Export PDF
+          </button>
+          <button
+            type="button"
+            onClick={onExportScreenshot}
+            disabled={isLoading}
+            className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
+          >
+            Screenshot
+          </button>
+        </div>
+      </div>
+      <p className="mt-3 text-xs text-slate-500">
+        หากไม่เลือกวันที่ ระบบจะแสดงข้อมูลทั้งหมดที่มีอยู่ในรายงาน
+      </p>
+    </form>
+  )
+}
+
+function SummaryCards({ report }) {
+  const messageTypes = report?.messageTypes || {}
+  const ticketStatuses = report?.ticketStatuses || {}
+  const total = report?.total || 0
+  const positive = report?.positive || 0
+  const positivePercent = total ? ((positive / total) * 100).toFixed(1) : '0.0'
+  const cards = [
+    { label: 'ผู้ใช้งานทั้งหมด', value: report?.senderIdCount, detail: 'นับจาก LINE user ID และข้อมูลอ้างอิงที่มี' },
+    { label: 'ผู้ใช้งานใหม่', value: report?.newUserCount, detail: 'ผู้ใช้ที่พบครั้งแรกในช่วงรายงาน' },
+    { label: 'ข้อความทั้งหมด', value: report?.messageCount, detail: `ผู้ใช้ ${formatNumber(messageTypes.user)} / เจ้าหน้าที่ ${formatNumber(messageTypes.admin)}` },
+    { label: 'คำถาม/ทิกเก็ต', value: report?.tickets?.length, detail: `ใหม่ ${formatNumber(ticketStatuses.new)} / กำลังทำ ${formatNumber(ticketStatuses.in_progress)} / ปิดแล้ว ${formatNumber(ticketStatuses.resolved)}` },
+    { label: 'คำตอบของ Bot/เจ้าหน้าที่', value: (messageTypes.admin || 0) + (messageTypes.system || 0), detail: 'รวมข้อความตอบกลับจากเจ้าหน้าที่และระบบ' },
+    { label: 'คะแนนความพึงพอใจ', value: total, detail: `เฉลี่ย ${Number(report?.averageRating || 0).toFixed(2)} / 5, เชิงบวก ${positivePercent}%` },
+  ]
+
+  return (
+    <section className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {cards.map((card) => (
+        <article key={card.label} className="rounded-lg border border-slate-200 bg-white p-4">
+          <div className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
+            {card.label}
+          </div>
+          <div className="mt-2 text-3xl font-bold text-slate-950">{formatNumber(card.value)}</div>
+          <div className="mt-2 text-sm text-slate-600">{card.detail}</div>
+        </article>
+      ))}
+    </section>
+  )
+}
+
+function RatingDistribution({ report }) {
+  const distribution = report?.distribution || {}
+  const total = report?.total || 0
+
+  return (
+    <section className="rounded-lg border border-slate-200 bg-white p-4">
+      <h3 className="font-semibold text-slate-950">สรุปคะแนนความพึงพอใจ</h3>
+      <div className="mt-4 space-y-3">
+        {[5, 4, 3, 2, 1].map((score) => {
+          const count = distribution[score] || 0
+          const percent = total ? Math.round((count / total) * 100) : 0
+
+          return (
+            <div key={score} className="grid grid-cols-[4rem_1fr_4rem] items-center gap-3 text-sm">
+              <div className="font-semibold text-slate-700">{score} ดาว</div>
+              <div className="h-3 overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full rounded-full bg-slate-700" style={{ width: `${percent}%` }} />
+              </div>
+              <div className="text-right text-slate-600">{formatNumber(count)}</div>
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+function StatusSummary({ report }) {
+  const ticketStatuses = report?.ticketStatuses || {}
+  const messageTypes = report?.messageTypes || {}
+  const rows = [
+    ['ทิกเก็ตใหม่', ticketStatuses.new || 0],
+    ['ทิกเก็ตกำลังดำเนินการ', ticketStatuses.in_progress || 0],
+    ['ทิกเก็ตแก้ไขแล้ว', ticketStatuses.resolved || 0],
+    ['ข้อความจากผู้ใช้งาน', messageTypes.user || 0],
+    ['ข้อความจากเจ้าหน้าที่', messageTypes.admin || 0],
+    ['ข้อความจากระบบ', messageTypes.system || 0],
+  ]
+
+  return (
+    <section className="rounded-lg border border-slate-200 bg-white p-4">
+      <h3 className="font-semibold text-slate-950">แยกตามประเภทข้อมูล</h3>
+      <div className="mt-4 overflow-hidden rounded-lg border border-slate-200">
+        <table className="w-full text-sm">
+          <tbody>
+            {rows.map(([label, value]) => (
+              <tr key={label} className="border-t border-slate-100 first:border-t-0">
+                <td className="px-3 py-2 text-slate-700">{label}</td>
+                <td className="px-3 py-2 text-right font-semibold text-slate-950">{formatNumber(value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
+function ReportTable({ rows, page, onPageChange }) {
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
+  const currentPage = Math.min(page, totalPages)
+
+  return (
+    <section className="rounded-lg border border-slate-200 bg-white p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h3 className="font-semibold text-slate-950">ตารางข้อมูลละเอียดทั้งหมด</h3>
+          <p className="mt-1 text-sm text-slate-500">รวม feedback, ทิกเก็ต และข้อความตามช่วงวันที่ที่เลือก</p>
+        </div>
+        <div className="no-print text-sm text-slate-500">
+          หน้า {currentPage} / {totalPages}
+        </div>
+      </div>
+
+      <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
+        <table className="report-table w-full min-w-[52rem] text-sm">
+          <thead className="bg-slate-50 text-slate-600">
+            <tr>
+              <th className="w-14 px-3 py-3 text-left">ลำดับ</th>
+              <th className="px-3 py-3 text-left">วันที่/เวลา</th>
+              <th className="px-3 py-3 text-left">ประเภท</th>
+              <th className="px-3 py-3 text-left">รายละเอียด</th>
+              <th className="px-3 py-3 text-left">ผู้ใช้งานที่เกี่ยวข้อง</th>
+              <th className="px-3 py-3 text-left">สถานะ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length ? (
+              rows.map((row, index) => (
+                <tr
+                  key={row.id}
+                  className={`border-t border-slate-100 align-top ${index >= currentPage * PAGE_SIZE || index < (currentPage - 1) * PAGE_SIZE ? 'print-only-row' : ''}`}
+                >
+                  <td className="px-3 py-3 text-slate-500">{index + 1}</td>
+                  <td className="px-3 py-3 text-slate-700">{formatDateTime(row.createdAt)}</td>
+                  <td className="px-3 py-3 font-medium text-slate-900">{row.type}</td>
+                  <td className="max-w-md px-3 py-3 text-slate-700">{row.detail}</td>
+                  <td className="px-3 py-3 text-slate-700">{row.relatedUser}</td>
+                  <td className="px-3 py-3 text-slate-700">{row.status}</td>
+                </tr>
+              ))
+            ) : (
+              <tr className="border-t border-slate-100">
+                <td className="px-3 py-8 text-center text-slate-500" colSpan="6">
+                  ไม่พบข้อมูลในช่วงเวลาที่เลือก
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {rows.length > PAGE_SIZE ? (
+        <div className="no-print mt-4 flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+            disabled={currentPage === 1}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:text-slate-400"
+          >
+            ก่อนหน้า
+          </button>
+          <button
+            type="button"
+            onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+            disabled={currentPage === totalPages}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:text-slate-400"
+          >
+            ถัดไป
+          </button>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+function SatisfactionPage({ currentUser }) {
   const reportRef = useRef(null)
   const [report, setReport] = useState(null)
-  const [ticketStatusCounts, setTicketStatusCounts] = useState({
-    new: 0,
-    in_progress: 0,
-    resolved: 0,
-  })
-  const [ticketAssigneeCounts, setTicketAssigneeCounts] = useState({})
   const [errorMessage, setErrorMessage] = useState('')
-  const [ticketSummaryError, setTicketSummaryError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
-  const [isTicketSummaryLoading, setIsTicketSummaryLoading] = useState(true)
-  const [isTicketSummaryRefreshing, setIsTicketSummaryRefreshing] = useState(false)
+  const [generatedAt, setGeneratedAt] = useState(() => new Date().toISOString())
   const [dateFilters, setDateFilters] = useState({
     from: '',
     to: '',
   })
+  const [page, setPage] = useState(1)
 
   const voteUrl = useMemo(() => {
     if (typeof window === 'undefined') {
@@ -319,6 +606,9 @@ function SatisfactionPage() {
 
     return `${window.location.origin}${window.location.pathname}?view=satisfaction-vote`
   }, [])
+
+  const reportRows = useMemo(() => normalizeReportRows(report), [report])
+  const period = getReportPeriod(report?.filters || dateFilters)
 
   function getReportBody(filters = dateFilters) {
     return {
@@ -339,6 +629,8 @@ function SatisfactionPage() {
         body: getReportBody(filters),
       })
       setReport(nextReport)
+      setGeneratedAt(new Date().toISOString())
+      setPage(1)
       setErrorMessage('')
     } catch (error) {
       setErrorMessage(error.message)
@@ -346,32 +638,6 @@ function SatisfactionPage() {
       setIsLoading(false)
       setIsRefreshing(false)
     }
-  }
-
-  async function loadTicketSummary({ silent = false } = {}) {
-    if (!silent) {
-      setIsTicketSummaryLoading(true)
-    } else {
-      setIsTicketSummaryRefreshing(true)
-    }
-
-    try {
-      const nextTickets = await dashboardRequest('/handoff/tickets/list')
-      const normalizedTickets = Array.isArray(nextTickets) ? nextTickets : []
-      setTicketStatusCounts(getTicketStatusCounts(normalizedTickets))
-      setTicketAssigneeCounts(getTicketAssigneeCounts(normalizedTickets))
-      setTicketSummaryError('')
-    } catch (error) {
-      setTicketSummaryError(error.message)
-    } finally {
-      setIsTicketSummaryLoading(false)
-      setIsTicketSummaryRefreshing(false)
-    }
-  }
-
-  function handleRefreshDashboard() {
-    loadReport({ silent: true })
-    loadTicketSummary({ silent: true })
   }
 
   useEffect(() => {
@@ -388,6 +654,7 @@ function SatisfactionPage() {
         }
 
         setReport(nextReport)
+        setGeneratedAt(new Date().toISOString())
         setErrorMessage('')
       } catch (error) {
         if (isMounted) {
@@ -406,61 +673,6 @@ function SatisfactionPage() {
       isMounted = false
     }
   }, [])
-
-  useEffect(() => {
-    let isMounted = true
-
-    async function loadInitialTicketSummary() {
-      try {
-        const nextTickets = await dashboardRequest('/handoff/tickets/list')
-
-        if (!isMounted) {
-          return
-        }
-
-        const normalizedTickets = Array.isArray(nextTickets) ? nextTickets : []
-        setTicketStatusCounts(getTicketStatusCounts(normalizedTickets))
-        setTicketAssigneeCounts(getTicketAssigneeCounts(normalizedTickets))
-        setTicketSummaryError('')
-      } catch (error) {
-        if (isMounted) {
-          setTicketSummaryError(error.message)
-        }
-      } finally {
-        if (isMounted) {
-          setIsTicketSummaryLoading(false)
-        }
-      }
-    }
-
-    loadInitialTicketSummary()
-
-    return () => {
-      isMounted = false
-    }
-  }, [])
-
-  const total = report?.total || 0
-  const ticketCount = report?.ticketCount || 0
-  const senderIdCount = report?.senderIdCount || 0
-  const positive = report?.positive || 0
-  const averageRating = report?.averageRating || 0
-  const distribution = report?.distribution || {}
-  const recentFeedback = Array.isArray(report?.recentFeedback) ? report.recentFeedback : []
-  const positivePercent = total ? ((positive / total) * 100).toFixed(1) : '0.0'
-  const feedbackMetrics = [
-    { label: 'คะแนนที่ส่ง', value: total.toLocaleString(), detail: 'จำนวนผลประเมินทั้งหมด' },
-    { label: 'ทิกเก็ต', value: ticketCount.toLocaleString(), detail: 'รหัสทิกเก็ต/อ้างอิงที่ไม่ซ้ำ' },
-    { label: 'รหัสผู้ใช้', value: senderIdCount.toLocaleString(), detail: 'รหัสที่ไม่ซ้ำจากลิงก์โหวต' },
-    {
-      label: 'คะแนนเฉลี่ย',
-      value: averageRating ? averageRating.toFixed(2) : '0.00',
-      detail: `${positivePercent}% ให้คะแนน 4-5`,
-    },
-  ]
-  const ticketAssigneeRows = Object.entries(ticketAssigneeCounts)
-    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
-    .slice(0, 8)
 
   function handleDateChange(field, value) {
     setDateFilters((current) => {
@@ -518,45 +730,36 @@ function SatisfactionPage() {
     }
   }
 
+  function handlePrint() {
+    setGeneratedAt(new Date().toISOString())
+    window.setTimeout(() => window.print(), 0)
+  }
+
   function handleExportPdf() {
     if (!report) {
-      setErrorMessage('กรุณาโหลดแดชบอร์ดก่อนส่งออก PDF')
+      setErrorMessage('กรุณาโหลดรายงานก่อนส่งออก PDF')
       return
     }
 
-    const exportedAt = new Intl.DateTimeFormat('en', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date())
-    const fromLabel = dateFilters.from || 'ทั้งหมด'
-    const toLabel = dateFilters.to || 'ทั้งหมด'
+    const name = currentUser?.name || 'ระบบ'
+    const email = currentUser?.email || currentUser?.username || 'ไม่มีข้อมูล'
     const pdfLines = [
-      'รายงานแดชบอร์ด',
-      `ส่งออกเมื่อ: ${exportedAt}`,
-      `ช่วงวันที่: ${fromLabel} ถึง ${toLabel}`,
+      'รายงานสรุประบบ LINE',
+      `ออกรายงานโดย: ${name}`,
+      `อีเมล/บัญชี: ${email}`,
+      `วันที่ออกรายงาน: ${formatDateTime(new Date().toISOString())}`,
+      `ช่วงข้อมูล: ${period}`,
       '',
-      `คะแนนที่ส่ง: ${total}`,
-      `ทิกเก็ต: ${ticketCount}`,
-      `ทิกเก็ตใหม่: ${ticketStatusCounts.new}`,
-      `ทิกเก็ตกำลังดำเนินการ: ${ticketStatusCounts.in_progress}`,
-      `ทิกเก็ตแก้ไขแล้ว: ${ticketStatusCounts.resolved}`,
+      `ผู้ใช้งานทั้งหมด: ${formatNumber(report.senderIdCount)}`,
+      `ผู้ใช้งานใหม่: ${formatNumber(report.newUserCount)}`,
+      `ข้อความทั้งหมด: ${formatNumber(report.messageCount)}`,
+      `คำถาม/ทิกเก็ต: ${formatNumber(report.tickets?.length)}`,
+      `คำตอบของ Bot/เจ้าหน้าที่: ${formatNumber((report.messageTypes?.admin || 0) + (report.messageTypes?.system || 0))}`,
+      `คะแนนความพึงพอใจ: ${formatNumber(report.total)} รายการ`,
       '',
-      'ผู้รับงาน',
-      ...(ticketAssigneeRows.length
-        ? ticketAssigneeRows.map(([name, count]) => `${name}: ${count}`)
-        : ['ไม่มีผู้รับงานที่มีทิกเก็ตเปิดอยู่']),
-      `รหัสผู้ใช้: ${senderIdCount}`,
-      `คะแนนเฉลี่ย: ${averageRating ? averageRating.toFixed(2) : '0.00'} / 5`,
-      `คะแนนเชิงบวก: ${positivePercent}% ให้คะแนน 4-5`,
-      '',
-      'การกระจายคะแนน',
-      ...[5, 4, 3, 2, 1].map((score) => `${score} ดาว: ${distribution[score] || 0}`),
-      '',
-      'ผลตอบรับล่าสุด',
-      ...recentFeedback.slice(0, 12).map((item) => {
-        const reference = item.reference || '-'
-        const comment = item.comment || '-'
-        return `${formatDateTime(item.createdAt)} | ${item.rating}/5 | ${reference} | ${comment}`
+      'รายการล่าสุด',
+      ...reportRows.slice(0, 20).map((item, index) => {
+        return `${index + 1}. ${formatDateTime(item.createdAt)} | ${item.type} | ${item.relatedUser} | ${item.status} | ${item.detail}`
       }),
     ]
 
@@ -574,7 +777,7 @@ function SatisfactionPage() {
 
   async function handleExportScreenshot() {
     if (!report) {
-      setErrorMessage('กรุณาโหลดแดชบอร์ดก่อนส่งออก screenshot')
+      setErrorMessage('กรุณาโหลดรายงานก่อนส่งออก screenshot')
       return
     }
 
@@ -639,12 +842,12 @@ function SatisfactionPage() {
   }
 
   return (
-    <section className="space-y-5">
-      <div className="page-panel p-4">
+    <section className="report-page space-y-5">
+      <div className="no-print page-panel p-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div>
             <div className="font-semibold text-slate-900">ลิงก์โหวตสาธารณะ</div>
-            <div className="mt-2 break-all rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+            <div className="mt-2 break-all rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
               {voteUrl}
             </div>
           </div>
@@ -652,222 +855,54 @@ function SatisfactionPage() {
             <button
               type="button"
               onClick={handleCopyVoteUrl}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+              className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
               คัดลอกลิงก์
             </button>
             <button
               type="button"
-              onClick={handleRefreshDashboard}
-              disabled={isRefreshing || isTicketSummaryRefreshing}
-              className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+              onClick={() => loadReport({ silent: true })}
+              disabled={isRefreshing}
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
             >
-              {isRefreshing || isTicketSummaryRefreshing ? 'กำลังรีเฟรช...' : 'รีเฟรช'}
+              {isRefreshing ? 'กำลังรีเฟรช...' : 'รีเฟรช'}
             </button>
           </div>
         </div>
       </div>
 
-      <form className="page-panel p-4" onSubmit={handleApplyFilters}>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
-          <div>
-            <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-              จากวันที่
-            </label>
-            <input
-              type="date"
-              value={dateFilters.from}
-              max={dateFilters.to || undefined}
-              onChange={(event) => handleDateChange('from', event.target.value)}
-              className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-              ถึงวันที่
-            </label>
-            <input
-              type="date"
-              value={dateFilters.to}
-              min={dateFilters.from || undefined}
-              onChange={(event) => handleDateChange('to', event.target.value)}
-              className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
-            />
-          </div>
-
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
-            >
-              ใช้ตัวกรอง
-            </button>
-            <button
-              type="button"
-              onClick={handleClearFilters}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
-            >
-              ล้าง
-            </button>
-            <button
-              type="button"
-              onClick={handleExportPdf}
-              disabled={isLoading || !report}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
-            >
-              ส่งออก PDF
-            </button>
-            <button
-              type="button"
-              onClick={handleExportScreenshot}
-              disabled={isLoading || !report}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400"
-            >
-              Screenshot
-            </button>
-          </div>
-        </div>
-      </form>
+      <ReportFilter
+        filters={dateFilters}
+        isLoading={isLoading}
+        onChange={handleDateChange}
+        onApply={handleApplyFilters}
+        onClear={handleClearFilters}
+        onPrint={handlePrint}
+        onExportPdf={handleExportPdf}
+        onExportScreenshot={handleExportScreenshot}
+      />
 
       {errorMessage ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {errorMessage}
         </div>
       ) : null}
 
-      {ticketSummaryError ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          ไม่สามารถโหลดสรุปทิกเก็ตได้: {ticketSummaryError}
+      {isLoading ? (
+        <div className="rounded-lg border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500">
+          กำลังโหลดข้อมูลรายงาน...
         </div>
-      ) : null}
-
-      <div ref={reportRef} className="space-y-5">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {TICKET_STATUS_METRICS.map((metric) => (
-          <div key={metric.key} className={`rounded-2xl border px-4 py-4 ${metric.tone}`}>
-            <div className="text-xs font-semibold uppercase tracking-[0.16em]">{metric.label}</div>
-            <div className="mt-2 text-3xl font-bold">
-              {isTicketSummaryLoading ? '...' : ticketStatusCounts[metric.key].toLocaleString()}
-            </div>
-            <div className="mt-1 text-xs">{metric.detail}</div>
+      ) : (
+        <div ref={reportRef} className="report-document space-y-5">
+          <ReportHeader currentUser={currentUser} generatedAt={generatedAt} period={period} />
+          <SummaryCards report={report} />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <RatingDistribution report={report} />
+            <StatusSummary report={report} />
           </div>
-        ))}
-      </div>
-
-      <div className="page-panel p-4">
-        <div className="font-semibold text-slate-900">ผู้รับงาน</div>
-        <div className="mt-1 text-xs text-slate-500">ทิกเก็ตที่ยังเปิดอยู่ แยกตามผู้รับงาน</div>
-        <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-slate-600">
-              <tr>
-                <th className="px-3 py-2 text-left">ผู้รับงาน</th>
-                <th className="px-3 py-2 text-right">Active tickets</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isTicketSummaryLoading ? (
-                <tr className="border-t border-slate-100">
-                  <td className="px-3 py-3 text-slate-500" colSpan="2">
-                    กำลังโหลดผู้รับงาน...
-                  </td>
-                </tr>
-              ) : ticketAssigneeRows.length ? (
-                ticketAssigneeRows.map(([name, count]) => (
-                  <tr key={name} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-medium text-slate-800">{name}</td>
-                    <td className="px-3 py-2 text-right text-slate-700">{count.toLocaleString()}</td>
-                  </tr>
-                ))
-              ) : (
-                <tr className="border-t border-slate-100">
-                  <td className="px-3 py-3 text-slate-500" colSpan="2">
-                    ยังไม่มีผู้รับงานที่มีทิกเก็ตเปิดอยู่
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+          <ReportTable rows={reportRows} page={page} onPageChange={setPage} />
         </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-        {feedbackMetrics.map((metric) => (
-          <div key={metric.label} className="page-panel p-4">
-            <div className="text-xs text-slate-500">{metric.label}</div>
-            <div className="mt-2 text-3xl font-bold text-slate-900">{metric.value}</div>
-            <div className="mt-1 text-xs text-slate-500">{metric.detail}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="page-panel p-4">
-          <div className="font-semibold text-slate-900">การกระจายคะแนน</div>
-          <div className="mt-4 space-y-3 text-sm">
-            {[5, 4, 3, 2, 1].map((score) => {
-              const count = distribution[score] || 0
-              const percent = total ? Math.round((count / total) * 100) : 0
-
-              return (
-                <div key={score} className="grid grid-cols-[3.5rem_1fr_3rem] items-center gap-3">
-                  <div className="font-semibold text-slate-700">{score} ดาว</div>
-                  <div className="h-3 overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className="h-full rounded-full bg-amber-400"
-                      style={{ width: `${percent}%` }}
-                    />
-                  </div>
-                  <div className="text-right text-slate-500">{count}</div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-
-        <div className="page-panel p-4">
-          <div className="font-semibold text-slate-900">ผลตอบรับล่าสุด</div>
-          <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="px-3 py-2 text-left">เวลา</th>
-                  <th className="px-3 py-2 text-left">คะแนน</th>
-                  <th className="px-3 py-2 text-left">ทิกเก็ต / ID</th>
-                  <th className="px-3 py-2 text-left">ความคิดเห็น</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading ? (
-                  <tr className="border-t border-slate-100">
-                    <td className="px-3 py-3 text-slate-500" colSpan="4">
-                      กำลังโหลดผลตอบรับ...
-                    </td>
-                  </tr>
-                ) : recentFeedback.length ? (
-                  recentFeedback.map((item) => (
-                    <tr key={item.id} className="border-t border-slate-100 align-top">
-                      <td className="px-3 py-2">{formatDateTime(item.createdAt)}</td>
-                      <td className="px-3 py-2">{item.rating} / 5</td>
-                      <td className="px-3 py-2">{item.reference || '-'}</td>
-                      <td className="px-3 py-2">{item.comment || '-'}</td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr className="border-t border-slate-100">
-                    <td className="px-3 py-3 text-slate-500" colSpan="4">
-                      ยังไม่มีผลตอบรับความพึงพอใจ
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-      </div>
+      )}
     </section>
   )
 }
