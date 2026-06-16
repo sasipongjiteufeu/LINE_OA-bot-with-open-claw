@@ -7,19 +7,6 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:300
 const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
   ? { 'ngrok-skip-browser-warning': '1' }
   : {}
-const PAGE_SIZE = 12
-
-const STATUS_LABELS = {
-  new: 'ใหม่',
-  in_progress: 'กำลังดำเนินการ',
-  resolved: 'แก้ไขแล้ว',
-}
-
-const SENDER_TYPE_LABELS = {
-  user: 'ผู้ใช้งาน LINE',
-  admin: 'เจ้าหน้าที่',
-  system: 'ระบบ',
-}
 
 async function dashboardRequest(path, { body } = {}) {
   let response
@@ -271,37 +258,6 @@ function loadImage(source) {
     image.onerror = reject
     image.src = source
   })
-}
-
-function normalizeReportRows(report) {
-  const feedbackRows = (report?.feedback || []).map((item) => ({
-    id: `feedback-${item.id}`,
-    createdAt: item.createdAt,
-    type: 'คะแนนความพึงพอใจ',
-    detail: `${item.rating} / 5${item.comment ? ` - ${item.comment}` : ''}`,
-    relatedUser: item.reference || '-',
-    status: item.rating >= 4 ? 'เชิงบวก' : item.rating <= 2 ? 'ต้องติดตาม' : 'ปานกลาง',
-  }))
-  const ticketRows = (report?.tickets || []).map((item) => ({
-    id: `ticket-${item.id}`,
-    createdAt: item.createdAt,
-    type: 'ทิกเก็ตส่งต่อ',
-    detail: item.message || '-',
-    relatedUser: item.displayName || item.lineUserId || '-',
-    status: STATUS_LABELS[item.status] || item.status || '-',
-  }))
-  const messageRows = (report?.messages || []).map((item) => ({
-    id: `message-${item.id}`,
-    createdAt: item.createdAt,
-    type: `ข้อความ (${SENDER_TYPE_LABELS[item.senderType] || item.senderType || '-'})`,
-    detail: item.message || '-',
-    relatedUser: item.lineUserId || (item.ticketId ? `Ticket #${item.ticketId}` : '-'),
-    status: item.senderType || '-',
-  }))
-
-  return [...feedbackRows, ...ticketRows, ...messageRows].sort(
-    (left, right) => new Date(right.createdAt) - new Date(left.createdAt),
-  )
 }
 
 function isDateInFilters(value, filters = {}) {
@@ -642,84 +598,6 @@ function StatusSummary({ report }) {
   )
 }
 
-function ReportTable({ rows, page, onPageChange }) {
-  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
-  const currentPage = Math.min(page, totalPages)
-
-  return (
-    <section className="rounded-lg border border-slate-200 bg-white p-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h3 className="font-semibold text-slate-950">ตารางข้อมูลละเอียดทั้งหมด</h3>
-          <p className="mt-1 text-sm text-slate-500">รวม feedback, ทิกเก็ต และข้อความตามช่วงวันที่ที่เลือก</p>
-        </div>
-        <div className="no-print text-sm text-slate-500">
-          หน้า {currentPage} / {totalPages}
-        </div>
-      </div>
-
-      <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
-        <table className="report-table w-full min-w-[52rem] text-sm">
-          <thead className="bg-slate-50 text-slate-600">
-            <tr>
-              <th className="w-14 px-3 py-3 text-left">ลำดับ</th>
-              <th className="px-3 py-3 text-left">วันที่/เวลา</th>
-              <th className="px-3 py-3 text-left">ประเภท</th>
-              <th className="px-3 py-3 text-left">รายละเอียด</th>
-              <th className="px-3 py-3 text-left">ผู้ใช้งานที่เกี่ยวข้อง</th>
-              <th className="px-3 py-3 text-left">สถานะ</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length ? (
-              rows.map((row, index) => (
-                <tr
-                  key={row.id}
-                  className={`border-t border-slate-100 align-top ${index >= currentPage * PAGE_SIZE || index < (currentPage - 1) * PAGE_SIZE ? 'print-only-row' : ''}`}
-                >
-                  <td className="px-3 py-3 text-slate-500">{index + 1}</td>
-                  <td className="px-3 py-3 text-slate-700">{formatDateTime(row.createdAt)}</td>
-                  <td className="px-3 py-3 font-medium text-slate-900">{row.type}</td>
-                  <td className="max-w-md px-3 py-3 text-slate-700">{row.detail}</td>
-                  <td className="px-3 py-3 text-slate-700">{row.relatedUser}</td>
-                  <td className="px-3 py-3 text-slate-700">{row.status}</td>
-                </tr>
-              ))
-            ) : (
-              <tr className="border-t border-slate-100">
-                <td className="px-3 py-8 text-center text-slate-500" colSpan="6">
-                  ไม่พบข้อมูลในช่วงเวลาที่เลือก
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {rows.length > PAGE_SIZE ? (
-        <div className="no-print mt-4 flex flex-wrap items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-            disabled={currentPage === 1}
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:text-slate-400"
-          >
-            ก่อนหน้า
-          </button>
-          <button
-            type="button"
-            onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
-            disabled={currentPage === totalPages}
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:text-slate-400"
-          >
-            ถัดไป
-          </button>
-        </div>
-      ) : null}
-    </section>
-  )
-}
-
 function SatisfactionPage({ currentUser }) {
   const reportRef = useRef(null)
   const [report, setReport] = useState(null)
@@ -731,7 +609,6 @@ function SatisfactionPage({ currentUser }) {
     from: '',
     to: '',
   })
-  const [page, setPage] = useState(1)
 
   const voteUrl = useMemo(() => {
     if (typeof window === 'undefined') {
@@ -741,7 +618,6 @@ function SatisfactionPage({ currentUser }) {
     return `${window.location.origin}${window.location.pathname}?view=satisfaction-vote`
   }, [])
 
-  const reportRows = useMemo(() => normalizeReportRows(report), [report])
   const period = getReportPeriod(report?.filters || dateFilters)
 
   function getReportBody(filters = dateFilters) {
@@ -767,7 +643,6 @@ function SatisfactionPage({ currentUser }) {
       ])
       setReport(buildCompleteReport(nextReport, handoffData, filters))
       setGeneratedAt(new Date().toISOString())
-      setPage(1)
       setErrorMessage('')
     } catch (error) {
       setErrorMessage(error.message)
@@ -894,11 +769,6 @@ function SatisfactionPage({ currentUser }) {
       `คำถาม/ทิกเก็ต: ${formatNumber(report.tickets?.length)}`,
       `คำตอบของ Bot/เจ้าหน้าที่: ${formatNumber((report.messageTypes?.admin || 0) + (report.messageTypes?.system || 0))}`,
       `คะแนนความพึงพอใจ: ${formatNumber(report.total)} รายการ`,
-      '',
-      'รายการล่าสุด',
-      ...reportRows.slice(0, 20).map((item, index) => {
-        return `${index + 1}. ${formatDateTime(item.createdAt)} | ${item.type} | ${item.relatedUser} | ${item.status} | ${item.detail}`
-      }),
     ]
 
     const blob = buildDashboardPdf(pdfLines)
@@ -1038,7 +908,6 @@ function SatisfactionPage({ currentUser }) {
             <RatingDistribution report={report} />
             <StatusSummary report={report} />
           </div>
-          <ReportTable rows={reportRows} page={page} onPageChange={setPage} />
         </div>
       )}
     </section>
