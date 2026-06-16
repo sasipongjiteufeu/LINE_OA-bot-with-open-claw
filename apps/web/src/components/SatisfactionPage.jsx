@@ -304,10 +304,152 @@ function normalizeReportRows(report) {
   )
 }
 
+function isDateInFilters(value, filters = {}) {
+  if (!value) {
+    return true
+  }
+
+  const timestamp = new Date(value).getTime()
+
+  if (Number.isNaN(timestamp)) {
+    return true
+  }
+
+  if (filters.from) {
+    const fromTimestamp = new Date(`${filters.from}T00:00:00`).getTime()
+
+    if (!Number.isNaN(fromTimestamp) && timestamp < fromTimestamp) {
+      return false
+    }
+  }
+
+  if (filters.to) {
+    const toTimestamp = new Date(`${filters.to}T23:59:59.999`).getTime()
+
+    if (!Number.isNaN(toTimestamp) && timestamp > toTimestamp) {
+      return false
+    }
+  }
+
+  return true
+}
+
+function countBy(items, getKey) {
+  return items.reduce((counts, item) => {
+    const key = getKey(item) || 'unknown'
+    counts[key] = (counts[key] || 0) + 1
+    return counts
+  }, {})
+}
+
+function getUniqueLineUserCount(tickets = [], messages = [], feedback = []) {
+  const users = new Set()
+
+  tickets.forEach((ticket) => {
+    if (ticket.lineUserId) {
+      users.add(ticket.lineUserId)
+    }
+  })
+
+  messages.forEach((message) => {
+    if (message.lineUserId) {
+      users.add(message.lineUserId)
+    }
+  })
+
+  if (!users.size) {
+    feedback.forEach((item) => {
+      if (item.reference) {
+        users.add(item.reference)
+      }
+    })
+  }
+
+  return users.size
+}
+
+function countNewUsers(tickets = [], filters = {}) {
+  const firstTicketByUser = new Map()
+
+  ;[...tickets]
+    .sort((left, right) => new Date(left.createdAt) - new Date(right.createdAt))
+    .forEach((ticket) => {
+      if (ticket.lineUserId && !firstTicketByUser.has(ticket.lineUserId)) {
+        firstTicketByUser.set(ticket.lineUserId, ticket)
+      }
+    })
+
+  return Array.from(firstTicketByUser.values()).filter((ticket) =>
+    isDateInFilters(ticket.createdAt, filters),
+  ).length
+}
+
+async function fetchHandoffReportData(filters = {}) {
+  const allTickets = await dashboardRequest('/handoff/tickets/list')
+  const normalizedTickets = Array.isArray(allTickets) ? allTickets : []
+  const filteredTickets = normalizedTickets.filter((ticket) =>
+    isDateInFilters(ticket.createdAt, filters),
+  )
+  const messageGroups = await Promise.all(
+    filteredTickets.map((ticket) =>
+      dashboardRequest(`/handoff/tickets/${ticket.id}/messages`).catch(() => []),
+    ),
+  )
+  const messages = messageGroups
+    .flatMap((group) => (Array.isArray(group) ? group : []))
+    .filter((message) => isDateInFilters(message.createdAt, filters))
+
+  return {
+    allTickets: normalizedTickets,
+    tickets: filteredTickets,
+    messages,
+  }
+}
+
+function buildCompleteReport(baseReport = {}, handoffData = {}, filters = {}) {
+  const feedback = Array.isArray(baseReport.feedback)
+    ? baseReport.feedback
+    : Array.isArray(baseReport.recentFeedback)
+    ? baseReport.recentFeedback
+    : []
+  const tickets = Array.isArray(baseReport.tickets) && baseReport.tickets.length
+    ? baseReport.tickets
+    : handoffData.tickets || []
+  const messages = Array.isArray(baseReport.messages) && baseReport.messages.length
+    ? baseReport.messages
+    : handoffData.messages || []
+  const ticketStatuses = countBy(tickets, (ticket) => ticket.status || 'new')
+  const messageTypes = countBy(messages, (message) => message.senderType || 'unknown')
+
+  return {
+    ...baseReport,
+    filters: baseReport.filters || {
+      from: filters.from || null,
+      to: filters.to || null,
+    },
+    feedback,
+    tickets,
+    messages,
+    ticketStatuses: {
+      new: ticketStatuses.new || 0,
+      in_progress: ticketStatuses.in_progress || 0,
+      resolved: ticketStatuses.resolved || 0,
+      ...ticketStatuses,
+    },
+    messageTypes: {
+      user: messageTypes.user || 0,
+      admin: messageTypes.admin || 0,
+      system: messageTypes.system || 0,
+      ...messageTypes,
+    },
+    senderIdCount: getUniqueLineUserCount(tickets, messages, feedback),
+    messageCount: messages.length,
+    newUserCount: countNewUsers(handoffData.allTickets || tickets, filters),
+  }
+}
+
 function ReportHeader({ currentUser, generatedAt, period }) {
   const name = currentUser?.name || 'ระบบ'
-  const email = currentUser?.email || currentUser?.username || 'ไม่มีข้อมูล'
-  const role = currentUser?.role || 'ไม่มีข้อมูล'
 
   return (
     <section className="report-header rounded-lg border border-slate-200 bg-white p-5">
@@ -319,18 +461,10 @@ function ReportHeader({ currentUser, generatedAt, period }) {
           <h2 className="mt-2 text-2xl font-bold text-slate-950">รายงานสรุประบบ LINE</h2>
           <p className="mt-2 text-sm text-slate-600">ช่วงข้อมูล: {period}</p>
         </div>
-        <dl className="grid gap-2 text-sm text-slate-700 sm:grid-cols-2 lg:min-w-[28rem]">
+        <dl className="grid gap-2 text-sm text-slate-700 sm:grid-cols-2 lg:min-w-[22rem]">
           <div>
             <dt className="text-xs font-semibold text-slate-500">ออกรายงานโดย</dt>
             <dd className="mt-1 font-semibold text-slate-900">{name}</dd>
-          </div>
-          <div>
-            <dt className="text-xs font-semibold text-slate-500">อีเมล/บัญชี</dt>
-            <dd className="mt-1 break-all font-semibold text-slate-900">{email}</dd>
-          </div>
-          <div>
-            <dt className="text-xs font-semibold text-slate-500">บทบาท/ตำแหน่ง</dt>
-            <dd className="mt-1 font-semibold text-slate-900">{role}</dd>
           </div>
           <div>
             <dt className="text-xs font-semibold text-slate-500">วันที่ออกรายงาน</dt>
@@ -625,10 +759,13 @@ function SatisfactionPage({ currentUser }) {
     }
 
     try {
-      const nextReport = await dashboardRequest('/satisfaction/report', {
-        body: getReportBody(filters),
-      })
-      setReport(nextReport)
+      const [nextReport, handoffData] = await Promise.all([
+        dashboardRequest('/satisfaction/report', {
+          body: getReportBody(filters),
+        }),
+        fetchHandoffReportData(filters),
+      ])
+      setReport(buildCompleteReport(nextReport, handoffData, filters))
       setGeneratedAt(new Date().toISOString())
       setPage(1)
       setErrorMessage('')
@@ -645,15 +782,18 @@ function SatisfactionPage({ currentUser }) {
 
     async function loadInitialReport() {
       try {
-        const nextReport = await dashboardRequest('/satisfaction/report', {
-          body: getReportBody(),
-        })
+        const [nextReport, handoffData] = await Promise.all([
+          dashboardRequest('/satisfaction/report', {
+            body: getReportBody(),
+          }),
+          fetchHandoffReportData(dateFilters),
+        ])
 
         if (!isMounted) {
           return
         }
 
-        setReport(nextReport)
+        setReport(buildCompleteReport(nextReport, handoffData, dateFilters))
         setGeneratedAt(new Date().toISOString())
         setErrorMessage('')
       } catch (error) {
@@ -742,11 +882,9 @@ function SatisfactionPage({ currentUser }) {
     }
 
     const name = currentUser?.name || 'ระบบ'
-    const email = currentUser?.email || currentUser?.username || 'ไม่มีข้อมูล'
     const pdfLines = [
       'รายงานสรุประบบ LINE',
       `ออกรายงานโดย: ${name}`,
-      `อีเมล/บัญชี: ${email}`,
       `วันที่ออกรายงาน: ${formatDateTime(new Date().toISOString())}`,
       `ช่วงข้อมูล: ${period}`,
       '',
