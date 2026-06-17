@@ -33,6 +33,13 @@ interface ParsedDateRange {
   end: Date | null;
 }
 
+export interface SatisfactionDetail {
+  score: number | null;
+  level: string;
+  comment: string;
+  evaluatedAt: string | null;
+}
+
 @Injectable()
 export class LineReportsService {
   constructor(
@@ -57,19 +64,26 @@ export class LineReportsService {
       this.ticketBelongsToUser(ticket, ownerNames),
     );
     const ticketIds = tickets.map((ticket) => ticket.id);
-    const messages = ticketIds.length
-      ? await this.handoffMessageRepository.find({
-          where: {
-            ...(dateRange.operator ? { createdAt: dateRange.operator } : {}),
-            ticket: { id: In(ticketIds) },
-          },
-          relations: { ticket: true },
-          order: { createdAt: 'DESC', id: 'DESC' },
-        })
-      : [];
+    const [messages, allFeedback] = await Promise.all([
+      ticketIds.length
+        ? this.handoffMessageRepository.find({
+            where: {
+              ...(dateRange.operator ? { createdAt: dateRange.operator } : {}),
+              ticket: { id: In(ticketIds) },
+            },
+            relations: { ticket: true },
+            order: { createdAt: 'DESC', id: 'DESC' },
+          })
+        : [],
+      this.satisfactionFeedbackRepository.find({
+        where: dateRange.operator ? { createdAt: dateRange.operator } : undefined,
+        order: { createdAt: 'DESC', id: 'DESC' },
+      }),
+    ]);
+    const feedback = this.filterFeedbackForTickets(allFeedback, tickets);
 
     return this.buildReport('MY_REPORT', currentUser, currentUser, input, dateRange, {
-      feedback: [],
+      feedback,
       messages,
       tickets,
     });
@@ -137,6 +151,9 @@ export class LineReportsService {
     data.messages.forEach((message) => {
       if (message.lineUserId) uniqueUsers.add(message.lineUserId);
     });
+    data.feedback.forEach((feedback) => {
+      if (feedback.reference) uniqueUsers.add(feedback.reference);
+    });
 
     return {
       reportType,
@@ -159,6 +176,7 @@ export class LineReportsService {
         totalActions: data.messages.filter((message) => message.senderType !== 'user').length,
         totalResolved: data.tickets.filter((ticket) => ticket.status === 'resolved').length,
         totalPending: data.tickets.filter((ticket) => ticket.status !== 'resolved').length,
+        satisfaction: this.buildSatisfactionSummary(data.tickets, data.feedback),
       },
       details: pagedDetails,
       pagination: {
@@ -182,54 +200,265 @@ export class LineReportsService {
     messages: HandoffMessage[];
     tickets: HandoffTicket[];
   }) {
+    const feedbackLookup = this.buildFeedbackLookup(data.feedback);
+    const ticketLookup = this.buildTicketLookup(data.tickets);
+
     return [
-      ...data.tickets.map((ticket) => ({
-        id: `ticket-${ticket.id}`,
-        itemType: 'ticket',
-        itemTypeLabel: 'รายการรับเรื่อง',
-        referenceId: ticket.id,
-        lineUserId: ticket.lineUserId,
-        displayName: ticket.displayName,
-        assignedTo: ticket.assignedTo,
-        status: ticket.status,
-        sourceType: ticket.sourceType,
-        message: ticket.message,
-        createdAt: ticket.createdAt.toISOString(),
-        updatedAt: ticket.updatedAt.toISOString(),
-      })),
-      ...data.messages.map((message) => ({
-        id: `message-${message.id}`,
-        itemType: 'message',
-        itemTypeLabel:
-          message.senderType === 'admin' ? 'ข้อความตอบกลับเจ้าหน้าที่' : 'ข้อความ',
-        referenceId: message.ticket?.id || null,
-        lineUserId: message.lineUserId,
-        displayName: message.ticket?.displayName || null,
-        assignedTo: message.ticket?.assignedTo || null,
-        status: message.senderType,
-        sourceType: 'handoff_message',
-        message: message.message,
-        createdAt: message.createdAt.toISOString(),
-        updatedAt: message.createdAt.toISOString(),
-      })),
-      ...data.feedback.map((feedback) => ({
-        id: `feedback-${feedback.id}`,
-        itemType: 'feedback',
-        itemTypeLabel: 'คะแนนความพึงพอใจ',
-        referenceId: feedback.reference,
-        lineUserId: feedback.reference,
-        displayName: null,
-        assignedTo: null,
-        status: `${feedback.rating}/5`,
-        sourceType: feedback.sourceType,
-        message: feedback.comment || `ให้คะแนน ${feedback.rating}/5`,
-        createdAt: feedback.createdAt.toISOString(),
-        updatedAt: feedback.createdAt.toISOString(),
-      })),
+      ...data.tickets.map((ticket) => {
+        const satisfaction = this.toSatisfactionDetail(
+          this.findFeedbackForTicket(ticket, feedbackLookup),
+        );
+
+        return {
+          id: `ticket-${ticket.id}`,
+          itemType: 'ticket',
+          itemTypeLabel: 'รายการรับเรื่อง',
+          referenceId: ticket.id,
+          lineUserId: ticket.lineUserId,
+          displayName: ticket.displayName,
+          assignedTo: ticket.assignedTo,
+          status: ticket.status,
+          sourceType: ticket.sourceType,
+          message: ticket.message,
+          satisfaction,
+          createdAt: ticket.createdAt.toISOString(),
+          updatedAt: ticket.updatedAt.toISOString(),
+        };
+      }),
+      ...data.messages.map((message) => {
+        const satisfaction = this.toSatisfactionDetail(
+          message.ticket
+            ? this.findFeedbackForTicket(message.ticket, feedbackLookup)
+            : this.findFeedbackByReference(message.lineUserId, feedbackLookup),
+        );
+
+        return {
+          id: `message-${message.id}`,
+          itemType: 'message',
+          itemTypeLabel:
+            message.senderType === 'admin'
+              ? 'ข้อความตอบกลับเจ้าหน้าที่'
+              : 'ข้อความ',
+          referenceId: message.ticket?.id || null,
+          lineUserId: message.lineUserId,
+          displayName: message.ticket?.displayName || null,
+          assignedTo: message.ticket?.assignedTo || null,
+          status: message.senderType,
+          sourceType: 'handoff_message',
+          message: message.message,
+          satisfaction,
+          createdAt: message.createdAt.toISOString(),
+          updatedAt: message.createdAt.toISOString(),
+        };
+      }),
+      ...data.feedback.map((feedback) => {
+        const linkedTicket = this.findTicketForFeedback(feedback, ticketLookup);
+
+        return {
+          id: `feedback-${feedback.id}`,
+          itemType: 'feedback',
+          itemTypeLabel: 'คะแนนความพึงพอใจ',
+          referenceId: feedback.reference,
+          lineUserId: feedback.reference,
+          displayName: linkedTicket?.displayName || null,
+          assignedTo: linkedTicket?.assignedTo || null,
+          status: `${feedback.rating}/5`,
+          sourceType: feedback.sourceType,
+          message: feedback.comment || `ให้คะแนน ${feedback.rating}/5`,
+          satisfaction: this.toSatisfactionDetail(feedback),
+          createdAt: feedback.createdAt.toISOString(),
+          updatedAt: feedback.createdAt.toISOString(),
+        };
+      }),
     ].sort(
       (left, right) =>
         new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),
     );
+  }
+
+  private buildSatisfactionSummary(
+    tickets: HandoffTicket[],
+    feedback: SatisfactionFeedback[],
+  ) {
+    const levels = {
+      verySatisfied: 0,
+      satisfied: 0,
+      neutral: 0,
+      unsatisfied: 0,
+      veryUnsatisfied: 0,
+    };
+    let totalScore = 0;
+
+    feedback.forEach((item) => {
+      const rating = Number(item.rating);
+      const levelKey = this.getRatingLevelKey(rating);
+
+      if (levelKey) {
+        levels[levelKey] += 1;
+      }
+
+      if (rating >= 1 && rating <= 5) {
+        totalScore += rating;
+      }
+    });
+
+    const mostCommonLevel = Object.entries(levels).reduce(
+      (current, next) => (next[1] > current[1] ? next : current),
+      ['', 0] as [string, number],
+    );
+    const evaluatedTicketKeys = new Set(
+      feedback
+        .map((item) => this.normalizeReferenceKey(item.reference))
+        .filter(Boolean),
+    );
+    const pendingEvaluation = tickets.filter(
+      (ticket) =>
+        !this.getTicketReferenceKeys(ticket).some((key) =>
+          evaluatedTicketKeys.has(key),
+        ),
+    ).length;
+
+    return {
+      totalResponses: feedback.length,
+      averageScore: feedback.length
+        ? Number((totalScore / feedback.length).toFixed(2))
+        : 0,
+      mostCommonLevel: mostCommonLevel[1]
+        ? this.getRatingLevelLabelFromKey(mostCommonLevel[0])
+        : '',
+      pendingEvaluation,
+      levels,
+    };
+  }
+
+  private filterFeedbackForTickets(
+    feedback: SatisfactionFeedback[],
+    tickets: HandoffTicket[],
+  ) {
+    const ticketKeys = new Set(
+      tickets.flatMap((ticket) => this.getTicketReferenceKeys(ticket)),
+    );
+
+    return feedback.filter((item) => {
+      const referenceKey = this.normalizeReferenceKey(item.reference);
+      return referenceKey ? ticketKeys.has(referenceKey) : false;
+    });
+  }
+
+  private buildFeedbackLookup(feedback: SatisfactionFeedback[]) {
+    const lookup = new Map<string, SatisfactionFeedback[]>();
+
+    feedback.forEach((item) => {
+      const referenceKey = this.normalizeReferenceKey(item.reference);
+      if (!referenceKey) return;
+
+      const items = lookup.get(referenceKey) || [];
+      items.push(item);
+      lookup.set(referenceKey, items);
+    });
+
+    lookup.forEach((items) => {
+      items.sort(
+        (left, right) =>
+          right.createdAt.getTime() - left.createdAt.getTime() ||
+          right.id - left.id,
+      );
+    });
+
+    return lookup;
+  }
+
+  private buildTicketLookup(tickets: HandoffTicket[]) {
+    const lookup = new Map<string, HandoffTicket>();
+
+    tickets.forEach((ticket) => {
+      this.getTicketReferenceKeys(ticket).forEach((key) => {
+        if (!lookup.has(key)) {
+          lookup.set(key, ticket);
+        }
+      });
+    });
+
+    return lookup;
+  }
+
+  private findFeedbackForTicket(
+    ticket: HandoffTicket,
+    lookup: Map<string, SatisfactionFeedback[]>,
+  ) {
+    for (const key of this.getTicketReferenceKeys(ticket)) {
+      const item = lookup.get(key)?.[0];
+      if (item) return item;
+    }
+
+    return null;
+  }
+
+  private findFeedbackByReference(
+    reference: string | null,
+    lookup: Map<string, SatisfactionFeedback[]>,
+  ) {
+    const key = this.normalizeReferenceKey(reference);
+    return key ? lookup.get(key)?.[0] || null : null;
+  }
+
+  private findTicketForFeedback(
+    feedback: SatisfactionFeedback,
+    lookup: Map<string, HandoffTicket>,
+  ) {
+    const key = this.normalizeReferenceKey(feedback.reference);
+    return key ? lookup.get(key) || null : null;
+  }
+
+  private getTicketReferenceKeys(ticket: HandoffTicket) {
+    return [ticket.lineUserId, String(ticket.id)]
+      .map((value) => this.normalizeReferenceKey(value))
+      .filter(Boolean);
+  }
+
+  private toSatisfactionDetail(
+    feedback: SatisfactionFeedback | null,
+  ): SatisfactionDetail {
+    if (!feedback) {
+      return {
+        score: null,
+        level: 'ยังไม่มีการประเมิน',
+        comment: '',
+        evaluatedAt: null,
+      };
+    }
+
+    return {
+      score: feedback.rating,
+      level: this.getRatingLevelLabel(feedback.rating),
+      comment: feedback.comment || '',
+      evaluatedAt: feedback.createdAt.toISOString(),
+    };
+  }
+
+  private getRatingLevelKey(rating: number) {
+    if (rating === 5) return 'verySatisfied';
+    if (rating === 4) return 'satisfied';
+    if (rating === 3) return 'neutral';
+    if (rating === 2) return 'unsatisfied';
+    if (rating === 1) return 'veryUnsatisfied';
+    return '';
+  }
+
+  private getRatingLevelLabel(rating: number) {
+    return this.getRatingLevelLabelFromKey(this.getRatingLevelKey(rating));
+  }
+
+  private getRatingLevelLabelFromKey(key: string) {
+    const labels: Record<string, string> = {
+      verySatisfied: 'มากที่สุด',
+      satisfied: 'มาก',
+      neutral: 'ปานกลาง',
+      unsatisfied: 'น้อย',
+      veryUnsatisfied: 'น้อยที่สุด',
+    };
+
+    return labels[key] || '';
   }
 
   private ticketBelongsToUser(ticket: HandoffTicket, ownerNames: Set<string>) {
@@ -249,6 +478,12 @@ export class LineReportsService {
   }
 
   private normalizeMatchKey(value?: string | null) {
+    return String(value || '')
+      .trim()
+      .toLowerCase();
+  }
+
+  private normalizeReferenceKey(value?: string | number | null) {
     return String(value || '')
       .trim()
       .toLowerCase();
@@ -274,7 +509,9 @@ export class LineReportsService {
     const end = this.parseDate(input.endDate, 'endDate');
 
     if (start && end && start > end) {
-      throw new BadRequestException('วันที่เริ่มต้นต้องไม่มากกว่าวันที่สิ้นสุด');
+      throw new BadRequestException(
+        'วันที่เริ่มต้นต้องไม่มากกว่าวันที่สิ้นสุด',
+      );
     }
 
     return {

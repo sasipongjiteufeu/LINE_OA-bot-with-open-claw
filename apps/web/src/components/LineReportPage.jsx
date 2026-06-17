@@ -16,6 +16,14 @@ const REPORT_TYPES = {
   },
 }
 
+const SATISFACTION_LEVELS = [
+  { key: 'verySatisfied', label: 'มากที่สุด' },
+  { key: 'satisfied', label: 'มาก' },
+  { key: 'neutral', label: 'ปานกลาง' },
+  { key: 'unsatisfied', label: 'น้อย' },
+  { key: 'veryUnsatisfied', label: 'น้อยที่สุด' },
+]
+
 function getTodayDate() {
   return new Date().toISOString().slice(0, 10)
 }
@@ -41,6 +49,13 @@ function formatDateTime(value) {
 
 function formatNumber(value) {
   return new Intl.NumberFormat('th-TH').format(Number(value) || 0)
+}
+
+function formatScore(value) {
+  if (value === null || value === undefined || value === '') return '-'
+  const numberValue = Number(value)
+  if (Number.isNaN(numberValue)) return '-'
+  return numberValue.toFixed(numberValue % 1 === 0 ? 0 : 2)
 }
 
 async function reportRequest(path, currentUser, body = {}) {
@@ -180,6 +195,7 @@ function ReportHeader({ currentUser, report, reportType }) {
 }
 
 function SummaryCards({ summary = {} }) {
+  const satisfaction = summary.satisfaction || {}
   const cards = [
     { label: 'รายการทั้งหมด', value: summary.totalItems },
     { label: 'ผู้ใช้งาน LINE', value: summary.totalUsers },
@@ -187,16 +203,49 @@ function SummaryCards({ summary = {} }) {
     { label: 'Action/การตอบกลับ', value: summary.totalActions },
     { label: 'ปิดงานแล้ว', value: summary.totalResolved },
     { label: 'รอดำเนินการ', value: summary.totalPending },
+    { label: 'จำนวนแบบประเมินทั้งหมด', value: satisfaction.totalResponses },
+    { label: 'คะแนนความพึงพอใจเฉลี่ย', value: formatScore(satisfaction.averageScore), raw: true },
+    { label: 'ระดับที่พบมากที่สุด', value: satisfaction.mostCommonLevel || '-', raw: true },
+    { label: 'ยังไม่มีการประเมิน', value: satisfaction.pendingEvaluation },
   ]
 
   return (
-    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
       {cards.map((card) => (
         <article key={card.label} className="rounded-lg border border-slate-200 bg-white p-4">
           <div className="text-sm font-medium text-slate-500">{card.label}</div>
-          <div className="mt-2 text-3xl font-bold text-slate-950">{formatNumber(card.value)}</div>
+          <div className="mt-2 text-3xl font-bold text-slate-950">
+            {card.raw ? card.value : formatNumber(card.value)}
+          </div>
         </article>
       ))}
+    </section>
+  )
+}
+
+function SatisfactionSummary({ summary = {} }) {
+  const satisfaction = summary.satisfaction || {}
+  const levels = satisfaction.levels || {}
+
+  return (
+    <section className="rounded-lg border border-slate-200 bg-white p-4">
+      <div className="mb-3">
+        <h3 className="font-semibold text-slate-950">สรุปความพึงพอใจ</h3>
+        <p className="mt-1 text-sm text-slate-600">
+          คะแนนเฉลี่ย {formatScore(satisfaction.averageScore)} จาก 5 จากแบบประเมิน{' '}
+          {formatNumber(satisfaction.totalResponses)} รายการ
+        </p>
+      </div>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
+        {SATISFACTION_LEVELS.map((level) => (
+          <div key={level.key} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
+            <div className="text-xs font-semibold text-slate-500">{level.label}</div>
+            <div className="mt-1 text-xl font-bold text-slate-950">
+              {formatNumber(levels[level.key])}
+            </div>
+          </div>
+        ))}
+      </div>
     </section>
   )
 }
@@ -212,7 +261,7 @@ function ReportTable({ details = [] }) {
         <h3 className="font-semibold text-slate-950">ตารางรายละเอียด</h3>
       </div>
       <div className="overflow-x-auto">
-        <table className="report-table w-full min-w-[64rem] text-sm">
+        <table className="report-table w-full min-w-[88rem] text-sm">
           <thead className="bg-slate-50 text-slate-700">
             <tr>
               <th className="px-3 py-3 text-left">วันที่</th>
@@ -221,24 +270,45 @@ function ReportTable({ details = [] }) {
               <th className="px-3 py-3 text-left">เจ้าหน้าที่</th>
               <th className="px-3 py-3 text-left">สถานะ</th>
               <th className="px-3 py-3 text-left">รายละเอียด</th>
+              <th className="px-3 py-3 text-left">ความพึงพอใจ</th>
+              <th className="px-3 py-3 text-left">คะแนน</th>
+              <th className="px-3 py-3 text-left">ความคิดเห็น</th>
+              <th className="px-3 py-3 text-left">วันที่ประเมิน</th>
             </tr>
           </thead>
           <tbody>
-            {details.map((item) => (
-              <tr key={item.id} className="border-t border-slate-100 align-top">
-                <td className="whitespace-nowrap px-3 py-3 text-slate-700">
-                  {formatDateTime(item.createdAt)}
-                </td>
-                <td className="px-3 py-3 font-medium text-slate-900">{item.itemTypeLabel}</td>
-                <td className="px-3 py-3 text-slate-700">
-                  <div>{item.displayName || '-'}</div>
-                  <div className="break-all text-xs text-slate-500">{item.lineUserId || '-'}</div>
-                </td>
-                <td className="px-3 py-3 text-slate-700">{item.assignedTo || '-'}</td>
-                <td className="px-3 py-3 text-slate-700">{item.status || '-'}</td>
-                <td className="px-3 py-3 text-slate-700">{item.message || '-'}</td>
-              </tr>
-            ))}
+            {details.map((item) => {
+              const satisfaction = item.satisfaction || {}
+              const hasEvaluation = satisfaction.score !== null && satisfaction.score !== undefined
+
+              return (
+                <tr key={item.id} className="border-t border-slate-100 align-top">
+                  <td className="whitespace-nowrap px-3 py-3 text-slate-700">
+                    {formatDateTime(item.createdAt)}
+                  </td>
+                  <td className="px-3 py-3 font-medium text-slate-900">{item.itemTypeLabel}</td>
+                  <td className="px-3 py-3 text-slate-700">
+                    <div>{item.displayName || '-'}</div>
+                    <div className="break-all text-xs text-slate-500">{item.lineUserId || '-'}</div>
+                  </td>
+                  <td className="px-3 py-3 text-slate-700">{item.assignedTo || '-'}</td>
+                  <td className="px-3 py-3 text-slate-700">{item.status || '-'}</td>
+                  <td className="px-3 py-3 text-slate-700">{item.message || '-'}</td>
+                  <td className="px-3 py-3 text-slate-700">
+                    {satisfaction.level || 'ยังไม่มีการประเมิน'}
+                  </td>
+                  <td className="px-3 py-3 text-slate-700">
+                    {hasEvaluation ? formatScore(satisfaction.score) : '-'}
+                  </td>
+                  <td className="px-3 py-3 text-slate-700">
+                    {hasEvaluation ? satisfaction.comment || '-' : 'ยังไม่มีการประเมิน'}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-3 text-slate-700">
+                    {formatDateTime(satisfaction.evaluatedAt)}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>
@@ -423,6 +493,7 @@ function LineReportPage({ currentUser = {} }) {
         {!isLoading && !errorMessage && report ? (
           <>
             <SummaryCards summary={report.summary} />
+            <SatisfactionSummary summary={report.summary} />
             <ReportTable details={report.details} />
             <Pagination pagination={report.pagination} onChange={setPage} />
           </>
