@@ -5,14 +5,18 @@ function getConfiguredCorsOrigins() {
   const defaultOrigins = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
+    'http://localhost:4173',
+    'http://127.0.0.1:4173',
     'http://localhost:3000',
+    'https://line-oa-bot-nu.vercel.app',
     'https://lineoa.ngrok.dev',
   ];
 
-  return (process.env.CORS_ORIGINS || defaultOrigins.join(','))
+  return Array.from(new Set((process.env.CORS_ORIGINS || defaultOrigins.join(','))
     .split(',')
     .map((origin) => origin.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((origin) => origin.replace(/\/$/, ''))));
 }
 
 async function bootstrap() {
@@ -30,11 +34,21 @@ async function bootstrap() {
   });
 
   app.enableCors({
-    origin: corsOrigins.length ? corsOrigins : true,
+    origin(origin, callback) {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+
+      callback(null, corsOrigins.includes(origin.replace(/\/$/, '')));
+    },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
+      'Accept',
       'Authorization',
       'Content-Type',
+      'Origin',
+      'X-Requested-With',
       'ngrok-skip-browser-warning',
       'x-dashboard-user-id',
       'x-line-signature',
