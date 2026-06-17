@@ -335,13 +335,17 @@ export class LineReportsService {
     feedback: SatisfactionFeedback[],
     tickets: HandoffTicket[],
   ) {
+    if (!tickets.length) {
+      return [];
+    }
+
     const ticketKeys = new Set(
       tickets.flatMap((ticket) => this.getTicketReferenceKeys(ticket)),
     );
 
     return feedback.filter((item) => {
       const referenceKey = this.normalizeReferenceKey(item.reference);
-      return referenceKey ? ticketKeys.has(referenceKey) : false;
+      return referenceKey ? ticketKeys.has(referenceKey) : true;
     });
   }
 
@@ -411,7 +415,12 @@ export class LineReportsService {
   }
 
   private getTicketReferenceKeys(ticket: HandoffTicket) {
-    return [ticket.lineUserId, String(ticket.id)]
+    return [
+      ticket.lineUserId,
+      String(ticket.id),
+      `ticket-${ticket.id}`,
+      `#${ticket.id}`,
+    ]
       .map((value) => this.normalizeReferenceKey(value))
       .filter(Boolean);
   }
