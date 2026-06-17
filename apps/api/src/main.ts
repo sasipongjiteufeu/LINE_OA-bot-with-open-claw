@@ -9,6 +9,7 @@ function getConfiguredCorsOrigins() {
     'http://127.0.0.1:4173',
     'http://localhost:3000',
     'https://line-oa-bot-nu.vercel.app',
+    'https://lineoa-37q9zfzvl-sasipongjiteufeus-projects.vercel.app',
     'https://lineoa.ngrok.dev',
   ];
 
@@ -17,6 +18,33 @@ function getConfiguredCorsOrigins() {
     .map((origin) => origin.trim())
     .filter(Boolean)
     .map((origin) => origin.replace(/\/$/, ''))));
+}
+
+function isAllowedVercelPreviewOrigin(origin: string) {
+  try {
+    const url = new URL(origin);
+
+    if (url.protocol !== 'https:' || !url.hostname.endsWith('.vercel.app')) {
+      return false;
+    }
+
+    return (
+      url.hostname === 'line-oa-bot-nu.vercel.app' ||
+      url.hostname.startsWith('line-oa-bot-nu-') ||
+      url.hostname.startsWith('lineoa-')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedCorsOrigin(origin: string, corsOrigins: string[]) {
+  const normalizedOrigin = origin.replace(/\/$/, '');
+
+  return (
+    corsOrigins.includes(normalizedOrigin) ||
+    isAllowedVercelPreviewOrigin(normalizedOrigin)
+  );
 }
 
 async function bootstrap() {
@@ -40,7 +68,7 @@ async function bootstrap() {
         return;
       }
 
-      callback(null, corsOrigins.includes(origin.replace(/\/$/, '')));
+      callback(null, isAllowedCorsOrigin(origin, corsOrigins));
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
