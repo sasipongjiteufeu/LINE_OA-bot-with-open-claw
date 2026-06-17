@@ -144,6 +144,18 @@ export class LoginService implements OnApplicationBootstrap {
     return this.toPublicUser(user);
   }
 
+  async findPublicById(id: string): Promise<PublicLoginUser | null> {
+    const normalizedId = id?.trim() || '';
+
+    if (!normalizedId) {
+      return null;
+    }
+
+    const user = await this.loginRepository.findOneBy({ id: normalizedId });
+
+    return user ? this.toPublicUser(user) : null;
+  }
+
   private async ensureSeedLoginUser() {
     const users = await this.loginRepository.find();
     const hasSeedUser = users.some(

@@ -8,6 +8,7 @@ import { LineConfig } from './entities/line-config.entity';
 import { DocumentsModule } from './documents/documents.module';
 import { HandoffModule } from './handoff/handoff.module';
 import { SatisfactionModule } from './satisfaction/satisfaction.module';
+import { LineReportsModule } from './reports/line-reports.module';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { SatisfactionModule } from './satisfaction/satisfaction.module';
     DocumentsModule,
     HandoffModule,
     SatisfactionModule,
+    LineReportsModule,
     LoginModule,
   ],
   controllers: [AppController],

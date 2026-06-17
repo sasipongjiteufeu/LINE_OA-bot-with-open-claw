@@ -3,8 +3,8 @@ import './App.css'
 import DocumentsPage from './components/DocumentsPage'
 import HandoffPage from './components/HandoffPage'
 import HandoffIntakePage from './components/HandoffIntakePage'
+import LineReportPage from './components/LineReportPage'
 import PageHeader from './components/PageHeader'
-import SatisfactionPage from './components/SatisfactionPage'
 import SatisfactionVotePage from './components/SatisfactionVotePage'
 import SidebarNav from './components/SidebarNav'
 import ToastChip from './components/ToastChip'
@@ -26,7 +26,7 @@ const LIFF_ID = import.meta.env.VITE_LIFF_ID?.trim() || ''
 const pageComponents = {
   documents: DocumentsPage,
   handoff: HandoffPage,
-  satisfaction: SatisfactionPage,
+  satisfaction: LineReportPage,
   users: UsersPage,
 }
 
@@ -119,6 +119,7 @@ async function authenticateDashboardUser(username, password) {
 
 function normalizeDashboardUser(user = {}) {
   return {
+    id: user.id || '',
     name: user.name || 'ระบบ',
     username: user.username || '',
   }
