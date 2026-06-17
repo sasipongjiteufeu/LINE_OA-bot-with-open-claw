@@ -494,6 +494,10 @@ function LineReportPage({ currentUser = {} }) {
           <>
             <SummaryCards summary={report.summary} />
             <SatisfactionSummary summary={report.summary} />
+            <div className="no-print space-y-4">
+              <ReportTable details={report.details} />
+              <Pagination pagination={report.pagination} onChange={setPage} />
+            </div>
           </>
         ) : null}
       </div>
