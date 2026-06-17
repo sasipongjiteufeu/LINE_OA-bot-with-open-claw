@@ -1,13 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import StatusBadge from './StatusBadge'
+import { apiRequest } from '../lib/apiClient'
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(
-  /\/$/,
-  '',
-)
-const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
-  ? { 'ngrok-skip-browser-warning': '1' }
-  : {}
 const LIFF_ID = import.meta.env.VITE_LIFF_ID?.trim() || ''
 
 function getHandoffTone(status) {
@@ -72,42 +66,7 @@ function addTicketAssignee(currentValue, nextName) {
 }
 
 async function handoffRequest(path, { method = 'POST', body } = {}) {
-  let response
-
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method,
-      headers: body
-        ? {
-            'Content-Type': 'application/json',
-            ...API_REQUEST_HEADERS,
-          }
-        : API_REQUEST_HEADERS,
-      body: body ? JSON.stringify(body) : undefined,
-    })
-  } catch {
-    throw new Error(`ไม่สามารถเชื่อมต่อ API ที่ ${API_BASE_URL}`)
-  }
-
-  const raw = await response.text()
-  let data = null
-
-  if (raw) {
-    try {
-      data = JSON.parse(raw)
-    } catch {
-      data = raw
-    }
-  }
-
-  if (!response.ok) {
-    const errorText = Array.isArray(data?.message)
-      ? data.message.join(', ')
-      : data?.message || (typeof data === 'string' ? data : '')
-    throw new Error(errorText || `คำขอล้มเหลวด้วยสถานะ ${response.status}`)
-  }
-
-  return data
+  return apiRequest(path, { method, body })
 }
 
 function HandoffPage({ onToast = () => {}, currentAssigneeName = 'ระบบ' }) {

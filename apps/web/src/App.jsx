@@ -10,14 +10,8 @@ import SidebarNav from './components/SidebarNav'
 import ToastChip from './components/ToastChip'
 import UsersPage from './components/UsersPage'
 import { navItems, pageMeta } from './data/dashboardData'
+import { apiRequest } from './lib/apiClient'
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(
-  /\/$/,
-  '',
-)
-const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
-  ? { 'ngrok-skip-browser-warning': '1' }
-  : {}
 const AUTH_STORAGE_KEY = 'lineoa-dashboard-authenticated'
 const AUTH_NAME_STORAGE_KEY = 'lineoa-dashboard-name'
 const AUTH_USER_STORAGE_KEY = 'lineoa-dashboard-user'
@@ -86,29 +80,9 @@ function getStandaloneView() {
 }
 
 async function authenticateDashboardUser(username, password) {
-  let response
-
-  try {
-    response = await fetch(`${API_BASE_URL}/login/authenticate`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...API_REQUEST_HEADERS,
-      },
-      body: JSON.stringify({ username, password }),
-    })
-  } catch {
-    throw new Error(`Cannot connect to API at ${API_BASE_URL}`)
-  }
-
-  const data = await response.json().catch(() => null)
-
-  if (!response.ok) {
-    const errorText = Array.isArray(data?.message)
-      ? data.message.join(', ')
-      : data?.message || ''
-    throw new Error(errorText || `Login failed with status ${response.status}`)
-  }
+  const data = await apiRequest('/login/authenticate', {
+    body: { username, password },
+  })
 
   if (!data?.authenticated) {
     return null

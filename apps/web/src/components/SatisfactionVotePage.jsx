@@ -1,12 +1,6 @@
 import { useMemo, useState } from 'react'
+import { API_BASE_URL, API_REQUEST_HEADERS } from '../lib/apiClient'
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(
-  /\/$/,
-  '',
-)
-const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
-  ? { 'ngrok-skip-browser-warning': '1' }
-  : {}
 
 async function satisfactionRequest(path, { method = 'POST', body } = {}) {
   let response
@@ -20,6 +14,7 @@ async function satisfactionRequest(path, { method = 'POST', body } = {}) {
             ...API_REQUEST_HEADERS,
           }
         : API_REQUEST_HEADERS,
+      credentials: 'include',
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {

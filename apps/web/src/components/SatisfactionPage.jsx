@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { API_BASE_URL, API_REQUEST_HEADERS, getApiConnectionError } from '../lib/apiClient'
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(
-  /\/$/,
-  '',
-)
-const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
-  ? { 'ngrok-skip-browser-warning': '1' }
-  : {}
 
 async function dashboardRequest(path, { body } = {}) {
   let response
@@ -20,6 +14,7 @@ async function dashboardRequest(path, { body } = {}) {
             ...API_REQUEST_HEADERS,
           }
         : API_REQUEST_HEADERS,
+      credentials: 'include',
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {

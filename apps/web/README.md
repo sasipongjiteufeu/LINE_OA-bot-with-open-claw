@@ -22,12 +22,12 @@ The web app is configured to read Vite environment variables from the repository
 Current frontend variables:
 
 ```bash
-VITE_API_BASE_URL=https://your-public-api.example.com
+VITE_API_URL=https://lineoa.ngrok.dev
 VITE_LIFF_ID=your-liff-id
 ```
 
 For Vercel, you can either keep the root `.env` in the deployed repo or define the same `VITE_*`
 variables in the Vercel project settings.
 
-- `VITE_API_BASE_URL`: your public API URL, for example `https://your-api.example.com`
+- `VITE_API_URL`: API base URL. Use `http://localhost:3000` for local development and `https://lineoa.ngrok.dev` for production.
 - `VITE_LIFF_ID`: your LINE LIFF ID for the handoff intake page

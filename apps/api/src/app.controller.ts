@@ -70,6 +70,15 @@ export class AppController {
     return this.appService.getHello();
   }
 
+  @Get('health')
+  getHealth() {
+    return {
+      ok: true,
+      service: 'line-oa-api',
+      timestamp: new Date().toISOString(),
+    };
+  }
+
   @Post('line/access-token')
   issueLineAccessToken(@Body() body: IssueLineAccessTokenBody = {}) {
     return this.appService.issueLineAccessToken(body);

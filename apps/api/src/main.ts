@@ -2,7 +2,14 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
 function getConfiguredCorsOrigins() {
-  return (process.env.CORS_ORIGINS || '')
+  const defaultOrigins = [
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:3000',
+    'https://lineoa.ngrok.dev',
+  ];
+
+  return (process.env.CORS_ORIGINS || defaultOrigins.join(','))
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
@@ -12,6 +19,16 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { rawBody: true });
   const corsOrigins = getConfiguredCorsOrigins();
 
+  app.use((request: { url?: string }, _response: unknown, next: () => void) => {
+    if (request.url === '/api') {
+      request.url = '/';
+    } else if (request.url?.startsWith('/api/')) {
+      request.url = request.url.slice(4);
+    }
+
+    next();
+  });
+
   app.enableCors({
     origin: corsOrigins.length ? corsOrigins : true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -19,8 +36,10 @@ async function bootstrap() {
       'Authorization',
       'Content-Type',
       'ngrok-skip-browser-warning',
+      'x-dashboard-user-id',
       'x-line-signature',
     ],
+    credentials: true,
     optionsSuccessStatus: 204,
   });
 

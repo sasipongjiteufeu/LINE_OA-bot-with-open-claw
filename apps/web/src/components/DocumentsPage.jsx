@@ -1,47 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { API_BASE_URL, apiRequest, getApiUrl } from '../lib/apiClient'
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(
-  /\/$/,
-  '',
-)
-const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
-  ? { 'ngrok-skip-browser-warning': '1' }
-  : {}
 const ACCEPTED_DOCUMENT_TYPES = '.pdf,.doc,.docx'
 
 async function documentRequest(path, { method = 'POST', body } = {}) {
-  let response
-
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method,
-      headers: API_REQUEST_HEADERS,
-      body,
-    })
-  } catch {
-    throw new Error(`ไม่สามารถเชื่อมต่อ API ที่ ${API_BASE_URL}`)
-  }
-
-  const raw = await response.text()
-  let data = null
-
-  if (raw) {
-    try {
-      data = JSON.parse(raw)
-    } catch {
-      data = raw
-    }
-  }
-
-  if (!response.ok) {
-    const errorText = Array.isArray(data?.message)
-      ? data.message.join(', ')
-      : data?.message || (typeof data === 'string' ? data : '')
-
-    throw new Error(errorText || `คำขอล้มเหลวด้วยสถานะ ${response.status}`)
-  }
-
-  return data
+  return apiRequest(path, { method, body })
 }
 
 function formatDateTime(value) {
@@ -78,7 +41,7 @@ function formatDocumentType(extension = '') {
 function toDocumentWithUrl(document) {
   return {
     ...document,
-    downloadUrl: new URL(document.downloadPath, `${API_BASE_URL}/`).toString(),
+    downloadUrl: getApiUrl(document.downloadPath),
   }
 }
 

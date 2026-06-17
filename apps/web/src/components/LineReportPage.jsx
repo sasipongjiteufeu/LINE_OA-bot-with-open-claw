@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { apiRequest } from '../lib/apiClient'
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(
-  /\/$/,
-  '',
-)
-const API_REQUEST_HEADERS = API_BASE_URL.includes('ngrok')
-  ? { 'ngrok-skip-browser-warning': '1' }
-  : {}
 const REPORT_TYPES = {
   my: {
     endpoint: '/reports/line/my-report',
@@ -50,41 +44,12 @@ function formatNumber(value) {
 }
 
 async function reportRequest(path, currentUser, body = {}) {
-  let response
-
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-dashboard-user-id': currentUser?.id || '',
-        ...API_REQUEST_HEADERS,
-      },
-      body: JSON.stringify(body),
-    })
-  } catch {
-    throw new Error(`Cannot connect to API at ${API_BASE_URL}`)
-  }
-
-  const raw = await response.text()
-  let data = null
-
-  if (raw) {
-    try {
-      data = JSON.parse(raw)
-    } catch {
-      data = raw
-    }
-  }
-
-  if (!response.ok) {
-    const message = Array.isArray(data?.message)
-      ? data.message.join(', ')
-      : data?.message || (typeof data === 'string' ? data : '')
-    throw new Error(message || `Request failed with status ${response.status}`)
-  }
-
-  return data
+  return apiRequest(path, {
+    body,
+    headers: {
+      'x-dashboard-user-id': currentUser?.id || '',
+    },
+  })
 }
 
 function ReportTypeTabs({ activeType, canViewAll, onChange }) {
