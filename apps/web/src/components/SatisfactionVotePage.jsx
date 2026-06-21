@@ -187,8 +187,6 @@ function SatisfactionVotePage({ onToast = () => {} }) {
           >
             {isSubmitting ? 'กำลังส่ง...' : 'ส่งคะแนน'}
           </button>
-
-          <div className="mt-5 text-center text-xs text-slate-400">API ปลายทาง: {API_BASE_URL}</div>
         </form>
       </section>
     </main>

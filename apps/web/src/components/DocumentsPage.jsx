@@ -285,14 +285,6 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
               <div className="mt-2 text-2xl font-bold text-slate-900">{documents.length}</div>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
-              <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-                API ปลายทาง
-              </div>
-              <div className="mt-2 break-all text-sm font-semibold text-slate-900">
-                {API_BASE_URL}
-              </div>
-            </div>
           </div>
         </div>
       </div>

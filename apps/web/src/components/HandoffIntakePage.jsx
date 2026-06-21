@@ -311,9 +311,7 @@ function HandoffIntakePage({ onToast = () => {} }) {
       setSuccessMessage(`ส่งคำขอให้แอดมินแล้ว เป็นทิกเก็ต #${ticket.id}`)
       onToast('ส่งคำขอให้แอดมินแล้ว')
       if (!botnoiTrigger.ok) {
-        setErrorMessage(
-          `Ticket #${ticket.id} was created, but Botnoi stop trigger failed: ${botnoiTrigger.reason}`,
-        )
+        console.warn(`Botnoi stop trigger failed: ${botnoiTrigger.reason}`)
       }
     } catch (error) {
       setErrorMessage(error.message)
@@ -421,12 +419,6 @@ function HandoffIntakePage({ onToast = () => {} }) {
             </div>
           </form>
 
-          <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-5 text-slate-500">
-            API ปลายทาง: {API_BASE_URL}
-            {LIFF_ID
-              ? ` | LIFF ID: ${LIFF_ID}`
-              : ' | เพิ่ม VITE_LIFF_ID เพื่อเปิดการโหลดโปรไฟล์ LINE ที่จำเป็น'}
-          </div>
         </div>
       </section>
     </main>
