@@ -216,7 +216,7 @@ export class LineReportsService {
           referenceId: ticket.id,
           lineUserId: ticket.lineUserId,
           displayName: ticket.displayName,
-          assignedTo: ticket.assignedTo,
+          assignedTo: this.normalizeAssigneeList(ticket.assignedTo),
           status: ticket.status,
           sourceType: ticket.sourceType,
           message: ticket.message,
@@ -242,7 +242,7 @@ export class LineReportsService {
           referenceId: message.ticket?.id || null,
           lineUserId: message.lineUserId,
           displayName: message.ticket?.displayName || null,
-          assignedTo: message.ticket?.assignedTo || null,
+          assignedTo: this.normalizeAssigneeList(message.ticket?.assignedTo),
           status: message.senderType,
           sourceType: 'handoff_message',
           message: message.message,
@@ -261,7 +261,7 @@ export class LineReportsService {
           referenceId: feedback.reference,
           lineUserId: feedback.reference,
           displayName: linkedTicket?.displayName || null,
-          assignedTo: linkedTicket?.assignedTo || null,
+          assignedTo: this.normalizeAssigneeList(linkedTicket?.assignedTo),
           status: `${feedback.rating}/5`,
           sourceType: feedback.sourceType,
           message: feedback.comment || `ให้คะแนน ${feedback.rating}/5`,
@@ -471,11 +471,32 @@ export class LineReportsService {
   }
 
   private ticketBelongsToUser(ticket: HandoffTicket, ownerNames: Set<string>) {
-    return String(ticket.assignedTo || '')
-      .split(',')
+    return this.getAssigneeNames(ticket.assignedTo)
       .map((name) => this.normalizeMatchKey(name))
-      .filter(Boolean)
       .some((name) => ownerNames.has(name));
+  }
+
+  private getAssigneeNames(value?: string | null) {
+    return String(value || '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
+  }
+
+  private normalizeAssigneeList(value?: string | null) {
+    const uniqueNames = new Map<string, string>();
+
+    for (const name of this.getAssigneeNames(value)) {
+      const key = this.normalizeMatchKey(name);
+
+      if (key && !uniqueNames.has(key)) {
+        uniqueNames.set(key, name);
+      }
+    }
+
+    const names = Array.from(uniqueNames.values());
+
+    return names.length ? names.join(', ') : null;
   }
 
   private getUserReportKeys(user: PublicLoginUser) {

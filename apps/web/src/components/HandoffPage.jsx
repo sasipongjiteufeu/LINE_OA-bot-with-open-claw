@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import StatusBadge from './StatusBadge'
 import { apiRequest } from '../lib/apiClient'
 
@@ -47,24 +47,6 @@ function formatDateTime(value) {
   }
 }
 
-function getTicketAssigneeNames(value) {
-  return String(value || '')
-    .split(',')
-    .map((name) => name.trim())
-    .filter(Boolean)
-}
-
-function addTicketAssignee(currentValue, nextName) {
-  const normalizedNextName = nextName.trim() || 'ระบบ'
-  const names = getTicketAssigneeNames(currentValue)
-
-  if (!names.some((name) => name.toLowerCase() === normalizedNextName.toLowerCase())) {
-    names.push(normalizedNextName)
-  }
-
-  return names.join(', ')
-}
-
 async function handoffRequest(path, { method = 'POST', body } = {}) {
   return apiRequest(path, { method, body })
 }
@@ -84,6 +66,7 @@ function HandoffPage({ onToast = () => {}, currentAssigneeName = 'ระบบ' 
   const [updatingStatus, setUpdatingStatus] = useState('')
   const [deletingTicketId, setDeletingTicketId] = useState(null)
   const [deleteCandidate, setDeleteCandidate] = useState(null)
+  const isUpdatingStatusRef = useRef(false)
 
   useEffect(() => {
     let isMounted = true
@@ -280,19 +263,18 @@ function HandoffPage({ onToast = () => {}, currentAssigneeName = 'ระบบ' 
   }
 
   async function handleUpdateStatus(status) {
-    if (!selectedTicket) {
+    if (!selectedTicket || isUpdatingStatusRef.current) {
       return
     }
 
+    isUpdatingStatusRef.current = true
     setUpdatingStatus(status)
     setMessage('')
     setErrorMessage('')
 
     try {
-      const nextAssignedTo =
-        status === 'in_progress' || status === 'resolved'
-          ? addTicketAssignee(selectedTicket.assignedTo, currentAssigneeName)
-          : ''
+      const shouldAssign = status === 'in_progress' || status === 'resolved'
+      const nextAssignedTo = shouldAssign ? currentAssigneeName.trim() || 'ระบบ' : ''
       const updatedTicket = await handoffRequest(`/handoff/tickets/${selectedTicket.id}`, {
         method: 'PATCH',
         body: {
@@ -310,6 +292,7 @@ function HandoffPage({ onToast = () => {}, currentAssigneeName = 'ระบบ' 
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
+      isUpdatingStatusRef.current = false
       setUpdatingStatus('')
     }
   }

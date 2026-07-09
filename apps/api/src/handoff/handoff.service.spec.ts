@@ -304,6 +304,133 @@ describe('HandoffService', () => {
     );
   });
 
+  it('does not duplicate the same assignee name', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+    const ticket = await service.createTicket({
+      message: 'Need help',
+    });
+
+    await service.updateTicketStatus(ticket.id, { assignedTo: 'May' });
+    const duplicateTicket = await service.updateTicketStatus(ticket.id, {
+      assignedTo: 'May',
+    });
+
+    expect(duplicateTicket.assignedTo).toBe('May');
+  });
+
+  it('deduplicates assignee names case-insensitively', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+    const ticket = await service.createTicket({
+      message: 'Need help',
+    });
+
+    await service.updateTicketStatus(ticket.id, { assignedTo: 'May' });
+    const duplicateTicket = await service.updateTicketStatus(ticket.id, {
+      assignedTo: 'may',
+    });
+
+    expect(duplicateTicket.assignedTo).toBe('May');
+  });
+
+  it('keeps existing multi-assignee order when adding a duplicate name', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+    const ticket = await service.createTicket({
+      message: 'Need help',
+    });
+
+    await service.updateTicketStatus(ticket.id, { assignedTo: 'May' });
+    await service.updateTicketStatus(ticket.id, { assignedTo: 'Bee' });
+    const duplicateTicket = await service.updateTicketStatus(ticket.id, {
+      assignedTo: 'Bee',
+    });
+
+    expect(duplicateTicket.assignedTo).toBe('May, Bee');
+  });
+
+  it('deduplicates comma-separated assignee payloads', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+    const ticket = await service.createTicket({
+      message: 'Need help',
+    });
+
+    await service.updateTicketStatus(ticket.id, { assignedTo: 'May' });
+    await service.updateTicketStatus(ticket.id, { assignedTo: 'Bee' });
+    const duplicateTicket = await service.updateTicketStatus(ticket.id, {
+      assignedTo: 'May, Bee',
+    });
+
+    expect(duplicateTicket.assignedTo).toBe('May, Bee');
+  });
+
+  it('deduplicates an existing repeated assignee list when the same list is submitted again', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+    const ticket = await service.createTicket({
+      message: 'Need help',
+    });
+
+    await ticketRepository.save({
+      id: ticket.id,
+      assignedTo: 'ระบบ, Panita Phetchit, beer, ระบบ, Panita Phetchit, beer',
+    });
+    const duplicateTicket = await service.updateTicketStatus(ticket.id, {
+      assignedTo: 'ระบบ, Panita Phetchit, beer, ระบบ, Panita Phetchit, beer',
+    });
+
+    expect(duplicateTicket.assignedTo).toBe('ระบบ, Panita Phetchit, beer');
+  });
+
+  it('does not duplicate an assignee when the same status change is submitted repeatedly', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+    );
+    const ticket = await service.createTicket({
+      message: 'Need help',
+    });
+
+    await service.updateTicketStatus(ticket.id, {
+      status: 'in_progress',
+      assignedTo: 'May',
+    });
+    await service.updateTicketStatus(ticket.id, {
+      status: 'in_progress',
+      assignedTo: 'May',
+    });
+    const updatedTicket = await service.updateTicketStatus(ticket.id, {
+      status: 'in_progress',
+      assignedTo: 'May',
+    });
+
+    expect(updatedTicket.assignedTo).toBe('May');
+  });
+
   it('sends configured Botnoi intent triggers when a handoff starts and resolves', async () => {
     process.env.BOTNOI_WEBHOOK_URL = 'https://botnoi.example/webhook';
     process.env.BOTNOI_HANDOFF_AGENT_TRIGGER_TEXT = '__handoff_agent__';

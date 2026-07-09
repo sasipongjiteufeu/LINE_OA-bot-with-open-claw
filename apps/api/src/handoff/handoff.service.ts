@@ -470,18 +470,22 @@ export class HandoffService {
       .filter(Boolean);
   }
 
-  private addTicketAssignee(currentValue?: string | null, nextName = '') {
-    const normalizedNextName = nextName.trim();
-    const names = this.getTicketAssigneeNames(currentValue);
+  private addTicketAssignee(currentValue?: string | null, nextValue = '') {
+    const allNames = [
+      ...this.getTicketAssigneeNames(currentValue),
+      ...this.getTicketAssigneeNames(nextValue),
+    ];
+    const uniqueNames = new Map<string, string>();
 
-    if (
-      normalizedNextName &&
-      !names.some(
-        (name) => name.toLowerCase() === normalizedNextName.toLowerCase(),
-      )
-    ) {
-      names.push(normalizedNextName);
+    for (const name of allNames) {
+      const key = name.toLocaleLowerCase();
+
+      if (!uniqueNames.has(key)) {
+        uniqueNames.set(key, name);
+      }
     }
+
+    const names = Array.from(uniqueNames.values());
 
     return names.length ? names.join(', ') : null;
   }
@@ -495,7 +499,7 @@ export class HandoffService {
       message: ticket.message,
       sourceType: ticket.sourceType,
       status: ticket.status,
-      assignedTo: ticket.assignedTo,
+      assignedTo: this.addTicketAssignee(ticket.assignedTo),
       createdAt: ticket.createdAt.toISOString(),
       updatedAt: ticket.updatedAt.toISOString(),
     };

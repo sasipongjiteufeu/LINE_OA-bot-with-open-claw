@@ -361,7 +361,7 @@ export class SatisfactionService {
       message: ticket.message,
       sourceType: ticket.sourceType,
       status: ticket.status,
-      assignedTo: ticket.assignedTo,
+      assignedTo: this.normalizeAssigneeList(ticket.assignedTo),
       createdAt: ticket.createdAt.toISOString(),
       updatedAt: ticket.updatedAt.toISOString(),
     };
@@ -378,5 +378,28 @@ export class SatisfactionService {
       message: message.message,
       createdAt: message.createdAt.toISOString(),
     };
+  }
+
+  private getAssigneeNames(value?: string | null) {
+    return String(value || '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
+  }
+
+  private normalizeAssigneeList(value?: string | null) {
+    const uniqueNames = new Map<string, string>();
+
+    for (const name of this.getAssigneeNames(value)) {
+      const key = name.toLocaleLowerCase();
+
+      if (!uniqueNames.has(key)) {
+        uniqueNames.set(key, name);
+      }
+    }
+
+    const names = Array.from(uniqueNames.values());
+
+    return names.length ? names.join(', ') : null;
   }
 }
