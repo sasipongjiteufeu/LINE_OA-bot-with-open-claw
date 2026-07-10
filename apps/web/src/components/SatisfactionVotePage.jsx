@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { API_BASE_URL, API_REQUEST_HEADERS } from '../lib/apiClient'
 
 
@@ -44,11 +44,19 @@ async function satisfactionRequest(path, { method = 'POST', body } = {}) {
 
 function getReferenceFromUrl() {
   if (typeof window === 'undefined') {
-    return ''
+    return {
+      reference: '',
+      ticketId: '',
+      token: '',
+    }
   }
 
   const searchParams = new URLSearchParams(window.location.search)
-  return searchParams.get('ref')?.trim() || searchParams.get('ticket')?.trim() || ''
+  return {
+    reference: searchParams.get('ref')?.trim() || searchParams.get('ticket')?.trim() || '',
+    ticketId: searchParams.get('ticketId')?.trim() || '',
+    token: searchParams.get('token')?.trim() || '',
+  }
 }
 
 function SatisfactionVotePage({ onToast = () => {} }) {
@@ -57,13 +65,64 @@ function SatisfactionVotePage({ onToast = () => {} }) {
   const [comment, setComment] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
+  const [voteInfo, setVoteInfo] = useState(null)
+  const [isLoadingVote, setIsLoadingVote] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const reference = useMemo(() => getReferenceFromUrl(), [])
+  const urlState = useMemo(() => getReferenceFromUrl(), [])
+  const reference = urlState.ticketId ? `ticket-${urlState.ticketId}` : urlState.reference
+  const token = urlState.token
   const activeRating = hoverRating || rating
+  const isSubmitted = Boolean(voteInfo?.submitted || successMessage)
+
+  useEffect(() => {
+    let isMounted = true
+
+    async function loadVote() {
+      if (!token) {
+        setErrorMessage('ลิงก์ประเมินไม่ถูกต้อง')
+        setIsLoadingVote(false)
+        return
+      }
+
+      try {
+        const result = await satisfactionRequest(`/satisfaction/vote/${encodeURIComponent(token)}`, {
+          method: 'GET',
+        })
+
+        if (!isMounted) {
+          return
+        }
+
+        setVoteInfo(result)
+        if (result?.submitted) {
+          setSuccessMessage('รายการนี้ได้รับการประเมินแล้ว')
+        }
+      } catch (error) {
+        if (isMounted) {
+          setErrorMessage(error.message || 'ลิงก์ประเมินไม่ถูกต้อง')
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingVote(false)
+        }
+      }
+    }
+
+    loadVote()
+
+    return () => {
+      isMounted = false
+    }
+  }, [token])
 
   async function handleSubmit(event) {
     event.preventDefault()
+
+    if (isSubmitted) {
+      setErrorMessage('รายการนี้ได้รับการประเมินแล้ว')
+      return
+    }
 
     if (!rating) {
       setErrorMessage('กรุณาเลือกคะแนน 1 ถึง 5 ดาว')
@@ -76,17 +135,16 @@ function SatisfactionVotePage({ onToast = () => {} }) {
     setSuccessMessage('')
 
     try {
-      await satisfactionRequest('/satisfaction/feedback', {
+      await satisfactionRequest(`/satisfaction/vote/${encodeURIComponent(token)}`, {
         method: 'POST',
         body: {
           rating,
-          reference: reference || undefined,
           comment: comment.trim() || undefined,
-          sourceType: 'public_link',
         },
       })
 
       setComment('')
+      setVoteInfo((current) => (current ? { ...current, submitted: true } : current))
       setSuccessMessage('ขอบคุณ ระบบบันทึกคะแนนของคุณแล้ว')
       onToast('ส่งคะแนนความพึงพอใจแล้ว')
     } catch (error) {
@@ -114,6 +172,17 @@ function SatisfactionVotePage({ onToast = () => {} }) {
             </p>
           </div>
 
+          {isLoadingVote ? (
+            <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+              กำลังตรวจสอบลิงก์ประเมิน...
+            </div>
+          ) : voteInfo ? (
+            <div className="mt-5 grid gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+              <div>Ticket #{voteInfo.ticketId}</div>
+              <div>ผู้ให้บริการ: {voteInfo.providerNames || 'เจ้าหน้าที่ผู้ดูแลระบบ'}</div>
+            </div>
+          ) : null}
+
           <div className="mt-6">
             <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
               คะแนน
@@ -131,6 +200,7 @@ function SatisfactionVotePage({ onToast = () => {} }) {
                     type="button"
                     onClick={() => setRating(star)}
                     onMouseEnter={() => setHoverRating(star)}
+                    disabled={isLoadingVote || isSubmitted || !voteInfo}
                     className={[
                       'h-12 w-12 rounded-full text-3xl leading-none transition focus:outline-none focus:ring-4 focus:ring-amber-100 sm:h-14 sm:w-14',
                       selected
@@ -157,6 +227,7 @@ function SatisfactionVotePage({ onToast = () => {} }) {
               rows="5"
               value={comment}
               onChange={(event) => setComment(event.target.value)}
+              disabled={isLoadingVote || isSubmitted || !voteInfo}
               className="mt-2 w-full rounded-[1.5rem] border border-slate-200 bg-white px-4 py-4 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
               placeholder="แสดงความคิดเห็นเพิ่มเติม (ไม่บังคับ)"
             />
@@ -182,7 +253,7 @@ function SatisfactionVotePage({ onToast = () => {} }) {
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isLoadingVote || isSubmitted || !voteInfo}
             className="mt-6 w-full rounded-[1.2rem] bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
           >
             {isSubmitting ? 'กำลังส่ง...' : 'ส่งคะแนน'}

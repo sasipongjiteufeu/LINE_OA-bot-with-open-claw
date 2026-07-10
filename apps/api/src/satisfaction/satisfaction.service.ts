@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import { HandoffMessage } from '../handoff/entities/handoff-message.entity';
@@ -10,6 +10,19 @@ export interface CreateSatisfactionFeedbackInput {
   reference?: string;
   comment?: string;
   sourceType?: string;
+}
+
+export interface SubmitSatisfactionVoteInput {
+  rating?: number;
+  score?: number;
+  comment?: string;
+}
+
+export interface SatisfactionVoteResponse {
+  ticketId: number;
+  providerNames: string;
+  submitted: boolean;
+  expired: boolean;
 }
 
 export interface SatisfactionFeedbackResponse {
@@ -101,6 +114,64 @@ export class SatisfactionService {
     });
 
     return this.toFeedbackResponse(savedFeedback);
+  }
+
+  async getVoteByToken(token: string): Promise<SatisfactionVoteResponse> {
+    const ticket = await this.getTicketBySatisfactionToken(token);
+
+    return {
+      ticketId: ticket.id,
+      providerNames: this.formatProviderNames(ticket.assignedTo),
+      submitted: Boolean(ticket.satisfactionSubmittedAt),
+      expired: false,
+    };
+  }
+
+  async submitVoteByToken(
+    token: string,
+    input: SubmitSatisfactionVoteInput = {},
+  ) {
+    const ticket = await this.getTicketBySatisfactionToken(token);
+
+    if (ticket.satisfactionSubmittedAt) {
+      throw new BadRequestException('รายการนี้ได้รับการประเมินแล้ว');
+    }
+
+    const rating = Number(input.rating ?? input.score);
+
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      throw new BadRequestException('Rating must be an integer from 1 to 5.');
+    }
+
+    const reference = this.getTicketFeedbackReference(ticket);
+    const existingFeedback = await this.satisfactionFeedbackRepository.find({
+      where: {
+        reference,
+      },
+      take: 1,
+    });
+
+    if (existingFeedback.length) {
+      ticket.satisfactionSubmittedAt = new Date();
+      await this.handoffTicketRepository.save(ticket);
+      throw new BadRequestException('รายการนี้ได้รับการประเมินแล้ว');
+    }
+
+    const savedFeedback = await this.satisfactionFeedbackRepository.save({
+      rating,
+      reference,
+      comment: input.comment?.trim() || null,
+      sourceType: 'ticket_survey',
+    });
+
+    ticket.satisfactionSubmittedAt = new Date();
+    await this.handoffTicketRepository.save(ticket);
+
+    return {
+      feedback: this.toFeedbackResponse(savedFeedback),
+      ticketId: ticket.id,
+      submitted: true,
+    };
   }
 
   async getReport(
@@ -351,6 +422,28 @@ export class SatisfactionService {
     };
   }
 
+  private async getTicketBySatisfactionToken(token: string) {
+    const normalizedToken = token?.trim();
+
+    if (!normalizedToken) {
+      throw new BadRequestException('ลิงก์ประเมินไม่ถูกต้อง');
+    }
+
+    const ticket = await this.handoffTicketRepository.findOneBy({
+      satisfactionToken: normalizedToken,
+    });
+
+    if (!ticket) {
+      throw new NotFoundException('ลิงก์ประเมินไม่ถูกต้อง');
+    }
+
+    return ticket;
+  }
+
+  private getTicketFeedbackReference(ticket: HandoffTicket) {
+    return `ticket-${ticket.id}`;
+  }
+
   private toTicketReportResponse(
     ticket: HandoffTicket,
   ): HandoffTicketReportResponse {
@@ -401,5 +494,18 @@ export class SatisfactionService {
     const names = Array.from(uniqueNames.values());
 
     return names.length ? names.join(', ') : null;
+  }
+
+  private formatProviderNames(value?: string | null) {
+    const names = this.getAssigneeNames(this.normalizeAssigneeList(value));
+    const systemNames = new Set(['ระบบ', 'system']);
+    const realNames = names.filter(
+      (name) => !systemNames.has(name.toLocaleLowerCase()),
+    );
+    const displayNames = realNames.length ? realNames : names;
+
+    return displayNames.length
+      ? displayNames.join(', ')
+      : 'เจ้าหน้าที่ผู้ดูแลระบบ';
   }
 }

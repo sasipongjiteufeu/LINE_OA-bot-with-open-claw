@@ -9,6 +9,11 @@ type TicketRecord = {
   sourceType: string;
   status: string;
   assignedTo: string | null;
+  satisfactionToken: string | null;
+  satisfactionRequestSentAt: Date | null;
+  satisfactionRequestFailedAt: Date | null;
+  satisfactionRequestError: string | null;
+  satisfactionSubmittedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -28,6 +33,15 @@ function createTicketRepository() {
 
   const cloneTicket = (ticket: TicketRecord): TicketRecord => ({
     ...ticket,
+    satisfactionRequestSentAt: ticket.satisfactionRequestSentAt
+      ? new Date(ticket.satisfactionRequestSentAt)
+      : null,
+    satisfactionRequestFailedAt: ticket.satisfactionRequestFailedAt
+      ? new Date(ticket.satisfactionRequestFailedAt)
+      : null,
+    satisfactionSubmittedAt: ticket.satisfactionSubmittedAt
+      ? new Date(ticket.satisfactionSubmittedAt)
+      : null,
     createdAt: new Date(ticket.createdAt),
     updatedAt: new Date(ticket.updatedAt),
   });
@@ -77,6 +91,11 @@ function createTicketRepository() {
         sourceType: value.sourceType ?? 'liff',
         status: value.status ?? 'new',
         assignedTo: value.assignedTo ?? null,
+        satisfactionToken: value.satisfactionToken ?? null,
+        satisfactionRequestSentAt: value.satisfactionRequestSentAt ?? null,
+        satisfactionRequestFailedAt: value.satisfactionRequestFailedAt ?? null,
+        satisfactionRequestError: value.satisfactionRequestError ?? null,
+        satisfactionSubmittedAt: value.satisfactionSubmittedAt ?? null,
         createdAt: now,
         updatedAt: now,
       };
@@ -197,6 +216,15 @@ function createMessageRepository() {
   };
 }
 
+function createLineMessagingService() {
+  return {
+    sendTextMessage: jest.fn().mockResolvedValue({
+      sentAt: new Date().toISOString(),
+      lineResponse: null,
+    }),
+  };
+}
+
 describe('HandoffService', () => {
   const originalFetch = global.fetch;
 
@@ -205,6 +233,7 @@ describe('HandoffService', () => {
     delete process.env.BOTNOI_WEBHOOK_URL;
     delete process.env.BOTNOI_HANDOFF_AGENT_TRIGGER_TEXT;
     delete process.env.BOTNOI_HANDOFF_BOT_TRIGGER_TEXT;
+    delete process.env.BOTNOI_COMPLETE_SECRET;
   });
 
   it('keeps the same open ticket thread when user replies in LINE after admin replies', async () => {
@@ -429,6 +458,159 @@ describe('HandoffService', () => {
     });
 
     expect(updatedTicket.assignedTo).toBe('May');
+  });
+
+  it('sends a satisfaction request once when a new ticket is resolved', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const lineMessagingService = createLineMessagingService();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+      lineMessagingService as never,
+    );
+    const ticket = await ticketRepository.save({
+      displayName: 'Beermn',
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Need help',
+      status: 'new',
+      assignedTo: 'May',
+    });
+
+    await service.updateTicketStatus(ticket.id, { status: 'resolved' });
+    await service.updateTicketStatus(ticket.id, { status: 'resolved' });
+    const updatedTicket = await ticketRepository.findOneBy({ id: ticket.id });
+
+    expect(lineMessagingService.sendTextMessage).toHaveBeenCalledTimes(1);
+    expect(lineMessagingService.sendTextMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'U305ea69929082c3f63e3de2aa330000a',
+        message: expect.stringContaining('ticketId='),
+      }),
+    );
+    expect(lineMessagingService.sendTextMessage.mock.calls[0][0].message).toContain(
+      `ticketId=${ticket.id}`,
+    );
+    expect(updatedTicket?.satisfactionToken).toBeTruthy();
+    expect(updatedTicket?.satisfactionRequestSentAt).toBeInstanceOf(Date);
+  });
+
+  it('sends a satisfaction request once when an in-progress ticket is resolved', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const lineMessagingService = createLineMessagingService();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+      lineMessagingService as never,
+    );
+    const ticket = await service.createTicket({
+      displayName: 'Beermn',
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Need help',
+      sourceType: 'liff',
+    });
+
+    await service.updateTicketStatus(ticket.id, {
+      status: 'resolved',
+      assignedTo: 'May',
+    });
+
+    expect(lineMessagingService.sendTextMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send a satisfaction request for a ticket without a LINE user id', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const lineMessagingService = createLineMessagingService();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+      lineMessagingService as never,
+    );
+    const ticket = await service.createTicket({
+      message: 'Need help',
+    });
+
+    await service.updateTicketStatus(ticket.id, { status: 'resolved' });
+
+    expect(lineMessagingService.sendTextMessage).not.toHaveBeenCalled();
+  });
+
+  it('shows real provider names without duplicates or system when sending a satisfaction request', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const lineMessagingService = createLineMessagingService();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+      lineMessagingService as never,
+    );
+    const ticket = await service.createTicket({
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Need help',
+    });
+
+    await service.updateTicketStatus(ticket.id, {
+      status: 'resolved',
+      assignedTo: 'ระบบ, Panita Phetchit, beer, Panita Phetchit',
+    });
+
+    expect(lineMessagingService.sendTextMessage.mock.calls[0][0].message).toContain(
+      'ผู้ให้บริการ: Panita Phetchit, beer',
+    );
+  });
+
+  it('does not mark satisfaction as sent when LINE sending fails', async () => {
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const lineMessagingService = createLineMessagingService();
+    lineMessagingService.sendTextMessage.mockRejectedValueOnce(
+      new Error('LINE rejected the message'),
+    );
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+      lineMessagingService as never,
+    );
+    const ticket = await service.createTicket({
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Need help',
+    });
+
+    await service.updateTicketStatus(ticket.id, { status: 'resolved' });
+    const updatedTicket = await ticketRepository.findOneBy({ id: ticket.id });
+
+    expect(updatedTicket?.satisfactionRequestSentAt).toBeNull();
+    expect(updatedTicket?.satisfactionRequestFailedAt).toBeInstanceOf(Date);
+    expect(updatedTicket?.satisfactionRequestError).toContain(
+      'LINE rejected the message',
+    );
+  });
+
+  it('uses the same satisfaction request flow when Botnoi completes a ticket', async () => {
+    process.env.BOTNOI_COMPLETE_SECRET = 'complete-secret';
+    const ticketRepository = createTicketRepository();
+    const messageRepository = createMessageRepository();
+    const lineMessagingService = createLineMessagingService();
+    const service = new HandoffService(
+      ticketRepository as never,
+      messageRepository as never,
+      lineMessagingService as never,
+    );
+    const ticket = await service.createTicket({
+      lineUserId: 'U305ea69929082c3f63e3de2aa330000a',
+      message: 'Need help',
+    });
+
+    const result = await service.completeTicketByBot(ticket.id, {
+      secret: 'complete-secret',
+      assignedTo: 'Botnoi',
+    });
+
+    expect(result.status).toBe('resolved');
+    expect(result.assignedTo).toBe('Botnoi');
+    expect(lineMessagingService.sendTextMessage).toHaveBeenCalledTimes(1);
   });
 
   it('sends configured Botnoi intent triggers when a handoff starts and resolves', async () => {

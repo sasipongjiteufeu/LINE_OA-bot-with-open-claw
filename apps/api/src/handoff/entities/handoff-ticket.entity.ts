@@ -34,6 +34,21 @@ export class HandoffTicket {
   @Column({ name: 'assigned_to', type: 'varchar', length: 255, nullable: true })
   assignedTo!: string | null;
 
+  @Column({ name: 'satisfaction_token', type: 'varchar', length: 128, nullable: true })
+  satisfactionToken!: string | null;
+
+  @Column({ name: 'satisfaction_request_sent_at', type: 'datetime', nullable: true })
+  satisfactionRequestSentAt!: Date | null;
+
+  @Column({ name: 'satisfaction_request_failed_at', type: 'datetime', nullable: true })
+  satisfactionRequestFailedAt!: Date | null;
+
+  @Column({ name: 'satisfaction_request_error', type: 'text', nullable: true })
+  satisfactionRequestError!: string | null;
+
+  @Column({ name: 'satisfaction_submitted_at', type: 'datetime', nullable: true })
+  satisfactionSubmittedAt!: Date | null;
+
   @OneToMany(() => HandoffMessage, (message) => message.ticket)
   messages!: HandoffMessage[];
 

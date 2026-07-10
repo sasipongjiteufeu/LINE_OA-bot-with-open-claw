@@ -3,9 +3,14 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { randomBytes } from 'node:crypto';
 import { Repository } from 'typeorm';
+import { LineMessagingService } from '../line/line-messaging.service';
 import { HandoffMessage } from './entities/handoff-message.entity';
 import { HandoffTicket } from './entities/handoff-ticket.entity';
 
@@ -41,6 +46,12 @@ export interface ReceiveUserLineMessageInput {
   picture_url?: string;
   sourceType?: string;
   source_type?: string;
+}
+
+export interface CompleteHandoffTicketByBotInput {
+  assignedTo?: string | null;
+  assigned_to?: string | null;
+  secret?: string | null;
 }
 
 export interface HandoffMessageResponse {
@@ -83,6 +94,8 @@ export class HandoffService {
     private readonly handoffTicketRepository: Repository<HandoffTicket>,
     @InjectRepository(HandoffMessage)
     private readonly handoffMessageRepository: Repository<HandoffMessage>,
+    @Optional()
+    private readonly lineMessagingService?: LineMessagingService,
   ) {}
 
   async listTickets(): Promise<HandoffTicketResponse[]> {
@@ -215,8 +228,39 @@ export class HandoffService {
     const savedTicket = await this.handoffTicketRepository.save(ticket);
     if (status && status !== previousStatus) {
       await this.syncBotnoiModeAfterStatusChange(savedTicket, previousStatus);
+      await this.sendSatisfactionRequestAfterResolved(
+        savedTicket,
+        previousStatus,
+      );
     }
     return this.toTicketResponse(savedTicket);
+  }
+
+  async completeTicketByBot(
+    id: number,
+    input: CompleteHandoffTicketByBotInput = {},
+  ) {
+    const configuredSecret = process.env.BOTNOI_COMPLETE_SECRET?.trim();
+    const requestSecret = input.secret?.trim();
+
+    if (!configuredSecret) {
+      throw new ServiceUnavailableException(
+        'BOTNOI_COMPLETE_SECRET is not configured.',
+      );
+    }
+
+    if (requestSecret !== configuredSecret) {
+      throw new UnauthorizedException('Invalid Botnoi completion secret.');
+    }
+
+    const assignedTo =
+      this.firstTrimmedString(input.assignedTo, input.assigned_to) ||
+      'Botnoi';
+
+    return this.updateTicketStatus(id, {
+      status: 'resolved',
+      assignedTo,
+    });
   }
 
   async deleteTicket(id: number) {
@@ -445,6 +489,118 @@ export class HandoffService {
         `Cannot send Botnoi ${mode} mode trigger for handoff ticket ${ticket.id}: ${message}`,
       );
     }
+  }
+
+  private async sendSatisfactionRequestAfterResolved(
+    ticket: HandoffTicket,
+    previousStatus: string,
+  ) {
+    if (previousStatus === 'resolved' || ticket.status !== 'resolved') {
+      return;
+    }
+
+    await this.sendSatisfactionRequest(ticket);
+  }
+
+  private async sendSatisfactionRequest(ticket: HandoffTicket) {
+    if (
+      !ticket.lineUserId ||
+      ticket.satisfactionRequestSentAt ||
+      ticket.satisfactionSubmittedAt
+    ) {
+      return;
+    }
+
+    if (!this.lineMessagingService) {
+      this.logger.warn(
+        `Cannot send satisfaction request for handoff ticket ${ticket.id}: LINE messaging service is unavailable.`,
+      );
+      return;
+    }
+
+    if (!ticket.satisfactionToken) {
+      ticket.satisfactionToken = this.createSatisfactionToken();
+      await this.handoffTicketRepository.save(ticket);
+    }
+
+    const providerNames = this.formatSatisfactionProviderNames(
+      ticket.assignedTo,
+    );
+    const surveyUrl = this.buildSatisfactionSurveyUrl(ticket);
+    const message = this.buildSatisfactionRequestMessage(
+      ticket,
+      providerNames,
+      surveyUrl,
+    );
+
+    try {
+      await this.lineMessagingService.sendTextMessage({
+        to: ticket.lineUserId,
+        message,
+      });
+
+      ticket.satisfactionRequestSentAt = new Date();
+      ticket.satisfactionRequestFailedAt = null;
+      ticket.satisfactionRequestError = null;
+      await this.handoffTicketRepository.save(ticket);
+    } catch (error) {
+      const messageText =
+        error instanceof Error ? error.message : 'Unknown LINE send error';
+      ticket.satisfactionRequestFailedAt = new Date();
+      ticket.satisfactionRequestError = messageText.slice(0, 1000);
+      await this.handoffTicketRepository.save(ticket);
+      this.logger.warn(
+        `Cannot send satisfaction request for handoff ticket ${ticket.id}: ${messageText}`,
+      );
+    }
+  }
+
+  private createSatisfactionToken() {
+    return randomBytes(32).toString('hex');
+  }
+
+  private buildSatisfactionSurveyUrl(ticket: HandoffTicket) {
+    const baseUrl =
+      process.env.SATISFACTION_SURVEY_URL?.trim() ||
+      process.env.PUBLIC_WEB_BASE_URL?.trim() ||
+      'https://treasuryline.sru.ac.th/?view=satisfaction-vote';
+    const url = new URL(baseUrl);
+
+    url.searchParams.set('view', 'satisfaction-vote');
+    url.searchParams.set('ticketId', String(ticket.id));
+    url.searchParams.set('token', ticket.satisfactionToken || '');
+
+    return url.toString();
+  }
+
+  private buildSatisfactionRequestMessage(
+    ticket: HandoffTicket,
+    providerNames: string,
+    surveyUrl: string,
+  ) {
+    return [
+      `การให้บริการสำหรับรายการ #${ticket.id} เสร็จสิ้นแล้ว`,
+      '',
+      `ผู้ให้บริการ: ${providerNames}`,
+      '',
+      'กรุณาประเมินความพึงพอใจในการให้บริการผ่านลิงก์ด้านล่าง',
+      surveyUrl,
+      '',
+      'ขอบคุณสำหรับความคิดเห็นของท่าน',
+    ].join('\n');
+  }
+
+  private formatSatisfactionProviderNames(value?: string | null) {
+    const names = this.getTicketAssigneeNames(this.addTicketAssignee(value));
+    const systemNames = new Set(['ระบบ', 'system']);
+    const realNames = names.filter(
+      (name) => !systemNames.has(name.toLocaleLowerCase()),
+    );
+    const displayNames = realNames.length ? realNames : names;
+
+    return displayNames.length
+      ? displayNames.join(', ')
+      : 'เจ้าหน้าที่ผู้ดูแลระบบ';
   }
 
   private firstTrimmedString(...values: unknown[]) {
