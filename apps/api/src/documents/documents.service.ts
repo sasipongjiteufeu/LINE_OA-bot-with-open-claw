@@ -353,14 +353,40 @@ export class DocumentsService {
   }
 
   private normalizeOriginalName(originalName = '', extension: string) {
-    const trimmedName = originalName.trim();
+  const trimmedName = this.decodeMultipartFileName(originalName).trim();
 
-    if (trimmedName) {
-      return trimmedName;
-    }
-
-    return `document${extension}`;
+  if (trimmedName) {
+    return trimmedName;
   }
+
+  return `document${extension}`;
+}
+
+private decodeMultipartFileName(fileName = '') {
+  const trimmedName = fileName.trim();
+
+  if (!trimmedName) {
+    return '';
+  }
+
+  // แก้เคสชื่อไฟล์ภาษาไทยถูกอ่านเป็น latin1 เช่น à¹à¸à¸¥à¹...
+  const looksLikeMojibake = /(?:Ã|Â|à¸|à¹|â€|â€“|â€™)/.test(trimmedName);
+
+  if (!looksLikeMojibake) {
+    return trimmedName;
+  }
+
+  try {
+    const decodedName = Buffer.from(trimmedName, 'latin1')
+      .toString('utf8')
+      .replace(/\u0000/g, '')
+      .trim();
+
+    return decodedName || trimmedName;
+  } catch {
+    return trimmedName;
+  }
+}
 
   private resolveDocumentExtension(file: UploadedDocumentFile) {
     const normalizedExtension = extname(file.originalname || '').toLowerCase();
