@@ -11,9 +11,11 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { DocumentCategory } from './entities/document-category.entity';
 import { Document } from './entities/document.entity';
 
 const ALLOWED_DOCUMENT_EXTENSIONS = new Set(['.pdf', '.doc', '.docx']);
+const MAX_DOCUMENT_CATEGORY_PATH_LENGTH = 512;
 const MIME_TYPE_EXTENSION_FALLBACK: Record<string, string> = {
   'application/pdf': '.pdf',
   'application/msword': '.doc',
@@ -47,8 +49,18 @@ export interface PublicDocumentRecord {
   id: string;
   mimeType: string;
   originalName: string;
+  path: string;
   size: number;
   uploadedAt: string;
+}
+
+export interface DocumentListInput {
+  path?: string;
+}
+
+export interface CreateDocumentCategoryInput {
+  name?: string;
+  parentPath?: string;
 }
 
 @Injectable()
@@ -58,6 +70,8 @@ export class DocumentsService {
   constructor(
     @InjectRepository(Document)
     private readonly documentRepository: Repository<Document>,
+    @InjectRepository(DocumentCategory)
+    private readonly documentCategoryRepository: Repository<DocumentCategory>,
     private readonly configService: ConfigService,
   ) {
     this.uploadDirectory = resolve(
@@ -66,7 +80,101 @@ export class DocumentsService {
     );
   }
 
-  async listDocuments(): Promise<PublicDocumentRecord[]> {
+  async listDocuments(input: DocumentListInput = {}) {
+    const path = this.normalizePath(input.path);
+    const [documents, categories, allDocuments] = await Promise.all([
+      this.documentRepository.find({
+        where: {
+          path,
+        },
+        order: {
+          uploadedAt: 'DESC',
+          id: 'DESC',
+        },
+      }),
+      this.documentCategoryRepository.find({
+        where: {
+          parentPath: path,
+        },
+        order: {
+          name: 'ASC',
+          id: 'ASC',
+        },
+      }),
+      this.documentRepository.find(),
+    ]);
+    const fileCountsByPath = new Map<string, number>();
+
+    allDocuments.forEach((document) => {
+      const documentPath = this.normalizePath(document.path);
+      fileCountsByPath.set(
+        documentPath,
+        (fileCountsByPath.get(documentPath) || 0) + 1,
+      );
+    });
+
+    return {
+      path,
+      breadcrumbs: this.buildBreadcrumbs(path),
+      categories: categories.map((category) => ({
+        id: category.id,
+        name: category.name,
+        path: this.normalizePath(category.path),
+        parentPath: this.normalizePath(category.parentPath),
+        fileCount: fileCountsByPath.get(this.normalizePath(category.path)) || 0,
+        createdAt: category.createdAt.toISOString(),
+        updatedAt: category.updatedAt.toISOString(),
+      })),
+      documents: documents.map((document) => this.toPublicDocument(document)),
+    };
+  }
+
+  async createCategory(input: CreateDocumentCategoryInput = {}) {
+    const name = input.name?.trim();
+    const parentPath = this.normalizePath(input.parentPath);
+
+    if (!name) {
+      throw new BadRequestException('Category name is required.');
+    }
+
+    if (name.includes('/')) {
+      throw new BadRequestException('Category name cannot include slash.');
+    }
+
+    const path = this.joinPath(parentPath, name);
+
+    if (path.length > MAX_DOCUMENT_CATEGORY_PATH_LENGTH) {
+      throw new BadRequestException('Category path is too long.');
+    }
+
+    const existingCategory = await this.documentCategoryRepository.findOneBy({
+      path,
+    });
+
+    if (existingCategory) {
+      throw new BadRequestException(
+        'A category with this name already exists in the selected path.',
+      );
+    }
+
+    const category = await this.documentCategoryRepository.save({
+      name,
+      parentPath,
+      path,
+    });
+
+    return {
+      id: category.id,
+      name: category.name,
+      path: this.normalizePath(category.path),
+      parentPath: this.normalizePath(category.parentPath),
+      fileCount: 0,
+      createdAt: category.createdAt.toISOString(),
+      updatedAt: category.updatedAt.toISOString(),
+    };
+  }
+
+  async listDocumentArray(): Promise<PublicDocumentRecord[]> {
     const documents = await this.documentRepository.find({
       order: {
         uploadedAt: 'DESC',
@@ -79,6 +187,7 @@ export class DocumentsService {
 
   async createDocument(
     file?: UploadedDocumentFile,
+    pathInput?: string,
   ): Promise<PublicDocumentRecord> {
     if (!file?.buffer?.length) {
       throw new BadRequestException(
@@ -102,6 +211,7 @@ export class DocumentsService {
       file.originalname,
       extension,
     );
+    const path = this.normalizePath(pathInput);
     const filePath = await this.writeDocumentFile(id, extension, file.buffer);
 
     let document: Document;
@@ -113,6 +223,7 @@ export class DocumentsService {
         id,
         mimeType: file.mimetype?.trim() || 'application/octet-stream',
         originalName,
+        path,
         size: file.size,
       });
     } catch (error) {
@@ -293,8 +404,52 @@ export class DocumentsService {
       id: document.id,
       mimeType: document.mimeType,
       originalName: document.originalName,
+      path: this.normalizePath(document.path),
       size: document.size,
       uploadedAt: document.uploadedAt.toISOString(),
     };
+  }
+
+  private normalizePath(value?: string | null) {
+    const parts = String(value || '/')
+      .split('/')
+      .map((part) => part.trim())
+      .filter(Boolean);
+
+    const path = parts.length ? `/${parts.join('/')}` : '/';
+
+    if (path.length > MAX_DOCUMENT_CATEGORY_PATH_LENGTH) {
+      throw new BadRequestException('Document path is too long.');
+    }
+
+    return path;
+  }
+
+  private joinPath(parentPath: string, name: string) {
+    return this.normalizePath(
+      `${this.normalizePath(parentPath)}/${name.trim()}`,
+    );
+  }
+
+  private buildBreadcrumbs(path: string) {
+    const normalizedPath = this.normalizePath(path);
+    const parts = normalizedPath.split('/').filter(Boolean);
+    const breadcrumbs = [
+      {
+        name: 'เอกสาร',
+        path: '/',
+      },
+    ];
+    let currentPath = '';
+
+    parts.forEach((part) => {
+      currentPath = `${currentPath}/${part}`;
+      breadcrumbs.push({
+        name: part,
+        path: this.normalizePath(currentPath),
+      });
+    });
+
+    return breadcrumbs;
   }
 }

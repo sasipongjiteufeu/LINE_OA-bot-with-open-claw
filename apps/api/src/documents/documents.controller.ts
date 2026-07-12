@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Delete,
   Get,
@@ -11,9 +12,10 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
-import {
-  DocumentsService,
-  MAX_DOCUMENT_FILE_SIZE_BYTES,
+import { DocumentsService, MAX_DOCUMENT_FILE_SIZE_BYTES } from './documents.service';
+import type {
+  CreateDocumentCategoryInput,
+  DocumentListInput,
 } from './documents.service';
 
 interface UploadedDocumentFile {
@@ -28,8 +30,13 @@ export class DocumentsController {
   constructor(private readonly documentsService: DocumentsService) {}
 
   @Post('list')
-  listDocuments() {
-    return this.documentsService.listDocuments();
+  listDocuments(@Body() body: DocumentListInput = {}) {
+    return this.documentsService.listDocuments(body);
+  }
+
+  @Post('categories/create')
+  createCategory(@Body() body: CreateDocumentCategoryInput = {}) {
+    return this.documentsService.createCategory(body);
   }
 
   @Post()
@@ -40,8 +47,11 @@ export class DocumentsController {
       },
     }),
   )
-  uploadDocument(@UploadedFile() file?: UploadedDocumentFile) {
-    return this.documentsService.createDocument(file);
+  uploadDocument(
+    @UploadedFile() file?: UploadedDocumentFile,
+    @Body('path') path?: string,
+  ) {
+    return this.documentsService.createDocument(file, path);
   }
 
   @Delete(':id')

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { API_BASE_URL, apiRequest, getApiUrl } from '../lib/apiClient'
+import { apiRequest, getApiUrl } from '../lib/apiClient'
 
 const ACCEPTED_DOCUMENT_TYPES = '.pdf,.doc,.docx'
+const ROOT_PATH = '/'
 
 async function documentRequest(path, { method = 'POST', body } = {}) {
   return apiRequest(path, { method, body })
@@ -13,7 +14,7 @@ function formatDateTime(value) {
   }
 
   try {
-    return new Intl.DateTimeFormat('en', {
+    return new Intl.DateTimeFormat('th-TH', {
       dateStyle: 'medium',
       timeStyle: 'short',
     }).format(new Date(value))
@@ -38,22 +39,56 @@ function formatDocumentType(extension = '') {
   return extension.replace('.', '').toUpperCase() || 'FILE'
 }
 
+function normalizePath(value = ROOT_PATH) {
+  const parts = String(value || ROOT_PATH)
+    .split('/')
+    .map((part) => part.trim())
+    .filter(Boolean)
+
+  return parts.length ? `/${parts.join('/')}` : ROOT_PATH
+}
+
+function getParentPath(path = ROOT_PATH) {
+  const parts = normalizePath(path).split('/').filter(Boolean)
+
+  if (parts.length <= 1) {
+    return ROOT_PATH
+  }
+
+  return `/${parts.slice(0, -1).join('/')}`
+}
+
 function toDocumentWithUrl(document) {
   return {
     ...document,
+    path: normalizePath(document.path),
     downloadUrl: getApiUrl(document.downloadPath),
   }
 }
 
 function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
+  const [currentPath, setCurrentPath] = useState(ROOT_PATH)
+  const [breadcrumbs, setBreadcrumbs] = useState([{ name: 'เอกสาร', path: ROOT_PATH }])
+  const [categories, setCategories] = useState([])
   const [documents, setDocuments] = useState([])
   const [selectedFile, setSelectedFile] = useState(null)
+  const [categoryName, setCategoryName] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [isUploading, setIsUploading] = useState(false)
+  const [isCreatingCategory, setIsCreatingCategory] = useState(false)
   const [deletingDocumentId, setDeletingDocumentId] = useState('')
   const [message, setMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const fileInputRef = useRef(null)
+
+  useEffect(() => {
+    if (!onRegisterHeaderAction) {
+      return undefined
+    }
+
+    onRegisterHeaderAction(null)
+    return undefined
+  }, [onRegisterHeaderAction])
 
   useEffect(() => {
     let isMounted = true
@@ -62,19 +97,23 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
       setIsLoading(true)
 
       try {
-        const data = await documentRequest('/documents/list')
+        const data = await documentRequest('/documents/list', {
+          body: { path: currentPath },
+        })
+
         if (!isMounted) {
           return
         }
 
-        setDocuments(Array.isArray(data) ? data.map(toDocumentWithUrl) : [])
+        setCurrentPath(normalizePath(data?.path))
+        setBreadcrumbs(Array.isArray(data?.breadcrumbs) ? data.breadcrumbs : [])
+        setCategories(Array.isArray(data?.categories) ? data.categories : [])
+        setDocuments(Array.isArray(data?.documents) ? data.documents.map(toDocumentWithUrl) : [])
         setErrorMessage('')
       } catch (error) {
-        if (!isMounted) {
-          return
+        if (isMounted) {
+          setErrorMessage(error.message)
         }
-
-        setErrorMessage(error.message)
       } finally {
         if (isMounted) {
           setIsLoading(false)
@@ -87,21 +126,7 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
     return () => {
       isMounted = false
     }
-  }, [])
-
-  useEffect(() => {
-    if (!onRegisterHeaderAction) {
-      return undefined
-    }
-
-    onRegisterHeaderAction(() => () => {
-      fileInputRef.current?.click()
-    })
-
-    return () => {
-      onRegisterHeaderAction(null)
-    }
-  }, [onRegisterHeaderAction])
+  }, [currentPath])
 
   function handleSelectFile(event) {
     const nextFile = event.target.files?.[0] || null
@@ -109,6 +134,49 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
     setSelectedFile(nextFile)
     setMessage('')
     setErrorMessage('')
+  }
+
+  async function reloadCurrentPath() {
+    const data = await documentRequest('/documents/list', {
+      body: { path: currentPath },
+    })
+
+    setBreadcrumbs(Array.isArray(data?.breadcrumbs) ? data.breadcrumbs : [])
+    setCategories(Array.isArray(data?.categories) ? data.categories : [])
+    setDocuments(Array.isArray(data?.documents) ? data.documents.map(toDocumentWithUrl) : [])
+  }
+
+  async function handleCreateCategory(event) {
+    event.preventDefault()
+
+    const name = categoryName.trim()
+
+    if (!name) {
+      setErrorMessage('กรุณากรอกชื่อหมวดหมู่')
+      setMessage('')
+      return
+    }
+
+    setIsCreatingCategory(true)
+    setErrorMessage('')
+    setMessage('')
+
+    try {
+      await documentRequest('/documents/categories/create', {
+        body: {
+          name,
+          parentPath: currentPath,
+        },
+      })
+      setCategoryName('')
+      await reloadCurrentPath()
+      setMessage(`สร้างหมวดหมู่ ${name} แล้ว`)
+      onToast('สร้างหมวดหมู่เอกสารแล้ว')
+    } catch (error) {
+      setErrorMessage(error.message)
+    } finally {
+      setIsCreatingCategory(false)
+    }
   }
 
   async function handleUploadDocument(event) {
@@ -122,6 +190,7 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
 
     const formData = new FormData()
     formData.append('file', selectedFile)
+    formData.append('path', currentPath)
 
     setIsUploading(true)
     setErrorMessage('')
@@ -140,7 +209,7 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
       if (fileInputRef.current) {
         fileInputRef.current.value = ''
       }
-      setMessage(`อัปโหลด ${uploadedDocument.originalName} สำเร็จ`)
+      setMessage(`อัปโหลด ${uploadedDocument.originalName} ไปยัง ${currentPath} สำเร็จ`)
       onToast('อัปโหลดเอกสารแล้ว')
     } catch (error) {
       setErrorMessage(error.message)
@@ -192,64 +261,134 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
     }
   }
 
+  const isRootPath = currentPath === ROOT_PATH
+
   return (
     <section className="grid grid-cols-1 gap-4">
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
-        <form className="page-panel p-5" onSubmit={handleUploadDocument}>
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="font-semibold text-slate-900">อัปโหลดเอกสาร</div>
-              <div className="mt-1 text-sm text-slate-500">
-                อัปโหลดไฟล์ PDF, DOC หรือ DOCX แล้วระบบจะสร้างลิงก์ดาวน์โหลดสำหรับแชร์
+      <div className="page-panel p-5">
+        <div className="flex flex-col gap-4 border-b border-slate-200 pb-4 md:flex-row md:items-start md:justify-between">
+          <div>
+            <div className="text-lg font-bold text-slate-900">เอกสาร</div>
+            <div className="mt-1 text-sm text-slate-600">
+              จัดเก็บเอกสารเป็นหมวดหมู่และอัปโหลดไฟล์เข้าตาม path ที่เลือก
+            </div>
+          </div>
+          <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+            {isLoading ? 'กำลังโหลด' : `${categories.length} หมวดหมู่ / ${documents.length} ไฟล์`}
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+          {breadcrumbs.map((item, index) => (
+            <button
+              key={`${item.path}-${index}`}
+              type="button"
+              onClick={() => setCurrentPath(normalizePath(item.path))}
+              className="rounded-full border border-slate-200 px-3 py-1 font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+            >
+              {item.name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+        <div className="grid grid-cols-1 gap-4">
+          <form className="page-panel p-5" onSubmit={handleCreateCategory}>
+            <div className="font-semibold text-slate-900">สร้างหมวดหมู่</div>
+            <div className="mt-1 text-sm text-slate-500">ตำแหน่งปัจจุบัน: {currentPath}</div>
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+              <input
+                type="text"
+                value={categoryName}
+                onChange={(event) => setCategoryName(event.target.value)}
+                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
+                placeholder="ชื่อหมวดหมู่"
+              />
+              <button
+                type="submit"
+                disabled={isCreatingCategory}
+                className="rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+              >
+                {isCreatingCategory ? 'กำลังสร้าง...' : 'สร้างหมวดหมู่'}
+              </button>
+            </div>
+          </form>
+
+          <form className="page-panel p-5" onSubmit={handleUploadDocument}>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <div className="font-semibold text-slate-900">อัปโหลดเอกสาร</div>
+                <div className="mt-1 text-sm text-slate-500">
+                  อัปโหลดเอกสารไปยังหมวดหมู่ปัจจุบัน
+                </div>
+              </div>
+              <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+                {currentPath}
               </div>
             </div>
-            <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-              คลังไฟล์
-            </div>
-          </div>
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={ACCEPTED_DOCUMENT_TYPES}
-            className="hidden"
-            onChange={handleSelectFile}
-          />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={ACCEPTED_DOCUMENT_TYPES}
+              className="hidden"
+              onChange={handleSelectFile}
+            />
 
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="mt-5 flex w-full flex-col items-center justify-center rounded-3xl border border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center transition hover:border-slate-400 hover:bg-white"
-          >
-            <span className="text-sm font-semibold text-slate-900">เลือกเอกสาร</span>
-            <span className="mt-2 text-sm text-slate-500">
-              รองรับไฟล์: PDF, DOC, DOCX
-            </span>
-            <span className="mt-1 text-xs uppercase tracking-[0.18em] text-slate-400">
-              ขนาดสูงสุด 15 MB
-            </span>
-          </button>
-
-          <div className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-3">
-            <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-              ไฟล์ที่เลือก
-            </div>
-            <div className="mt-2 text-sm font-semibold text-slate-900">
-              {selectedFile ? selectedFile.name : 'ยังไม่ได้เลือกไฟล์'}
-            </div>
-            <div className="mt-1 text-xs text-slate-500">
-              {selectedFile ? formatFileSize(selectedFile.size) : 'เลือกไฟล์เพื่ออัปโหลด'}
-            </div>
-          </div>
-
-          <div className="mt-5 flex justify-end">
             <button
-              type="submit"
-              disabled={isUploading}
-              className="rounded-2xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="mt-5 flex w-full flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-6 py-8 text-center transition hover:border-slate-400 hover:bg-white"
             >
-              {isUploading ? 'กำลังอัปโหลด...' : 'อัปโหลดเอกสาร'}
+              <span className="text-sm font-semibold text-slate-900">เลือกเอกสาร</span>
+              <span className="mt-2 text-sm text-slate-500">รองรับไฟล์ PDF, DOC, DOCX</span>
+              <span className="mt-1 text-xs uppercase tracking-[0.18em] text-slate-400">
+                ขนาดสูงสุด 15 MB
+              </span>
             </button>
+
+            <div className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+              <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
+                ไฟล์ที่เลือก
+              </div>
+              <div className="mt-2 text-sm font-semibold text-slate-900">
+                {selectedFile ? selectedFile.name : 'ยังไม่ได้เลือกไฟล์'}
+              </div>
+              <div className="mt-1 text-xs text-slate-500">
+                {selectedFile ? formatFileSize(selectedFile.size) : `จะอัปโหลดเข้า ${currentPath}`}
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end">
+              <button
+                type="submit"
+                disabled={isUploading}
+                className="rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+              >
+                {isUploading ? 'กำลังอัปโหลด...' : 'อัปโหลดเอกสาร'}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div className="page-panel p-5">
+          <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <div className="font-semibold text-slate-900">คลังเอกสาร</div>
+              <div className="mt-1 text-sm text-slate-500">
+                แสดงหมวดหมู่ย่อยและเอกสารใน path ปัจจุบัน
+              </div>
+            </div>
+            {!isRootPath ? (
+              <button
+                type="button"
+                onClick={() => setCurrentPath(getParentPath(currentPath))}
+                className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+              >
+                ย้อนกลับ
+              </button>
+            ) : null}
           </div>
 
           {message ? (
@@ -263,118 +402,115 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
               {errorMessage}
             </div>
           ) : null}
-        </form>
 
-        <div className="page-panel p-5">
-          <div className="font-semibold text-slate-900">วิธีแชร์เอกสาร</div>
-          <div className="mt-3 space-y-3 text-sm text-slate-600">
-            <p>1. อัปโหลดไฟล์จากหน้านี้</p>
-            <p>2. คัดลอกลิงก์ดาวน์โหลดที่ระบบสร้างให้</p>
-            <p>3. ส่งลิงก์ให้ผู้ใช้อื่นเพื่อดาวน์โหลดเอกสารเดียวกัน</p>
-          </div>
-
-          <div className="mt-4 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
-            ลิงก์ดาวน์โหลดเชื่อมตรงไปที่ API จึงใช้งานนอกแดชบอร์ดได้ตราบใดที่ API เปิดใช้งานอยู่
-          </div>
-
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
-              <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-                เอกสารทั้งหมด
+          {isLoading ? (
+            <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+              กำลังโหลดข้อมูลเอกสาร...
+            </div>
+          ) : (
+            <>
+              <div className="mt-4">
+                <div className="text-sm font-semibold text-slate-900">หมวดหมู่</div>
+                {categories.length ? (
+                  <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {categories.map((category) => (
+                      <button
+                        key={category.id}
+                        type="button"
+                        onClick={() => setCurrentPath(normalizePath(category.path))}
+                        className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left transition hover:border-slate-300 hover:bg-slate-50"
+                      >
+                        <div className="font-semibold text-slate-900">{category.name}</div>
+                        <div className="mt-1 break-all text-xs text-slate-500">{category.path}</div>
+                        <div className="mt-2 text-xs font-semibold text-slate-600">
+                          {category.fileCount || 0} ไฟล์
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                    ยังไม่มีหมวดหมู่ย่อย
+                  </div>
+                )}
               </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900">{documents.length}</div>
-            </div>
 
-          </div>
+              <div className="mt-6">
+                <div className="text-sm font-semibold text-slate-900">เอกสาร</div>
+                {documents.length ? (
+                  <div className="mt-3 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                    <table className="w-full min-w-[58rem] text-sm">
+                      <thead className="bg-slate-50 text-slate-600">
+                        <tr>
+                          <th className="px-4 py-3 text-left">เอกสาร</th>
+                          <th className="px-4 py-3 text-left">ประเภท</th>
+                          <th className="px-4 py-3 text-left">ขนาด</th>
+                          <th className="px-4 py-3 text-left">อัปโหลดเมื่อ</th>
+                          <th className="px-4 py-3 text-left">Path</th>
+                          <th className="px-4 py-3 text-right">การทำงาน</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {documents.map((document) => (
+                          <tr key={document.id} className="border-t border-slate-100 align-top">
+                            <td className="px-4 py-3 font-medium text-slate-900">
+                              {document.originalName}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className="inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+                                {formatDocumentType(document.extension)}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-slate-700">{formatFileSize(document.size)}</td>
+                            <td className="px-4 py-3 text-slate-700">
+                              {formatDateTime(document.uploadedAt)}
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="max-w-xs break-all text-xs text-slate-500">
+                                {document.path}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="flex justify-end gap-2">
+                                <a
+                                  href={document.downloadUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+                                >
+                                  ดาวน์โหลด
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyLink(document.downloadUrl)}
+                                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+                                >
+                                  คัดลอกลิงก์
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteDocument(document)}
+                                  disabled={deletingDocumentId === document.id}
+                                  className="rounded-xl border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
+                                >
+                                  {deletingDocumentId === document.id ? 'กำลังลบ...' : 'ลบ'}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                    ยังไม่มีเอกสารในหมวดหมู่นี้
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
-      </div>
-
-      <div className="page-panel p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="font-semibold text-slate-900">คลังเอกสาร</div>
-            <div className="mt-1 text-sm text-slate-500">
-              เอกสารที่อัปโหลดจะมีปุ่มดาวน์โหลด คัดลอกลิงก์ และลบไฟล์
-            </div>
-          </div>
-
-          <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-            {isLoading ? 'กำลังโหลด' : `${documents.length} ไฟล์`}
-          </div>
-        </div>
-
-        {isLoading ? (
-          <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-            กำลังโหลดเอกสาร...
-          </div>
-        ) : documents.length ? (
-          <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-            <table className="w-full min-w-[58rem] text-sm">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="px-4 py-3 text-left">เอกสาร</th>
-                  <th className="px-4 py-3 text-left">ประเภท</th>
-                  <th className="px-4 py-3 text-left">ขนาด</th>
-                  <th className="px-4 py-3 text-left">อัปโหลดเมื่อ</th>
-                  <th className="px-4 py-3 text-left">ลิงก์แชร์</th>
-                  <th className="px-4 py-3 text-right">การทำงาน</th>
-                </tr>
-              </thead>
-              <tbody>
-                {documents.map((document) => (
-                  <tr key={document.id} className="border-t border-slate-100 align-top">
-                    <td className="px-4 py-3 font-medium text-slate-900">{document.originalName}</td>
-                    <td className="px-4 py-3">
-                      <span className="inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
-                        {formatDocumentType(document.extension)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-slate-700">{formatFileSize(document.size)}</td>
-                    <td className="px-4 py-3 text-slate-700">
-                      {formatDateTime(document.uploadedAt)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="max-w-xs break-all text-xs text-slate-500">
-                        {document.downloadUrl}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex justify-end gap-2">
-                        <a
-                          href={document.downloadUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
-                        >
-                          ดาวน์โหลด
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyLink(document.downloadUrl)}
-                          className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
-                        >
-                          คัดลอกลิงก์
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteDocument(document)}
-                          disabled={deletingDocumentId === document.id}
-                          className="rounded-xl border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
-                        >
-                          {deletingDocumentId === document.id ? 'กำลังลบ...' : 'ลบ'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-            ยังไม่มีเอกสารที่อัปโหลด ใช้พื้นที่อัปโหลดด้านบนเพื่อเพิ่มไฟล์ PDF หรือ Word ไฟล์แรก
-          </div>
-        )}
       </div>
     </section>
   )

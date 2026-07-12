@@ -25,6 +25,9 @@ export class Document {
   @Column({ name: 'file_path', type: 'varchar', length: 1024, nullable: true })
   filePath!: string | null;
 
+  @Column({ name: 'path', type: 'varchar', length: 1024, default: '/' })
+  path!: string;
+
   @Column({ name: 'content', type: 'longblob', nullable: true, select: false })
   content!: Buffer | null;
 
