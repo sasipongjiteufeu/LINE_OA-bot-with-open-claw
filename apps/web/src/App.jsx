@@ -269,7 +269,6 @@ function App() {
   const activePageProps =
     activePage === 'documents'
       ? {
-          onRegisterHeaderAction: setHeaderAction,
           onToast: setToastMessage,
         }
         : activePage === 'handoff' || activePage === 'users'

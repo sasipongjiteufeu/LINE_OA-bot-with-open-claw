@@ -9,7 +9,6 @@ export const pageMeta = {
   documents: {
     title: 'เอกสาร',
     description: 'อัปโหลดและจัดการเอกสารสำหรับให้บอทค้นหาและตอบกลับได้แม่นยำขึ้น',
-    action: 'อัปโหลด',
   },
   handoff: {
     title: 'กล่องข้อความส่งต่อ',

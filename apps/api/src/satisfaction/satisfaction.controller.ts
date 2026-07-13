@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
+import type { Request } from 'express';
 import { SatisfactionService } from './satisfaction.service';
 import type {
   CreateSatisfactionFeedbackInput,
@@ -16,8 +17,14 @@ export class SatisfactionController {
   }
 
   @Post('feedback')
-  createFeedback(@Body() body: CreateSatisfactionFeedbackInput = {}) {
-    return this.satisfactionService.createFeedback(body);
+  createFeedback(
+    @Body() body: CreateSatisfactionFeedbackInput = {},
+    @Req() request: Request,
+  ) {
+    return this.satisfactionService.createFeedback({
+      ...body,
+      clientKey: this.getClientKey(request),
+    });
   }
 
   @Get('vote/:token')
@@ -31,5 +38,19 @@ export class SatisfactionController {
     @Body() body: SubmitSatisfactionVoteInput = {},
   ) {
     return this.satisfactionService.submitVoteByToken(token, body);
+  }
+
+  private getClientKey(request: Request) {
+    const forwardedFor = request.headers['x-forwarded-for'];
+    const firstForwardedFor = Array.isArray(forwardedFor)
+      ? forwardedFor[0]
+      : forwardedFor;
+
+    return (
+      firstForwardedFor?.split(',')[0]?.trim() ||
+      request.ip ||
+      request.socket.remoteAddress ||
+      'anonymous'
+    );
   }
 }

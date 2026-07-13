@@ -8,7 +8,6 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { randomBytes } from 'node:crypto';
 import { Repository } from 'typeorm';
 import { LineMessagingService } from '../line/line-messaging.service';
 import { HandoffMessage } from './entities/handoff-message.entity';
@@ -518,11 +517,6 @@ export class HandoffService {
       return;
     }
 
-    if (!ticket.satisfactionToken) {
-      ticket.satisfactionToken = this.createSatisfactionToken();
-      await this.handoffTicketRepository.save(ticket);
-    }
-
     const providerNames = this.formatSatisfactionProviderNames(
       ticket.assignedTo,
     );
@@ -555,11 +549,7 @@ export class HandoffService {
     }
   }
 
-  private createSatisfactionToken() {
-    return randomBytes(32).toString('hex');
-  }
-
-  private buildSatisfactionSurveyUrl(ticket: HandoffTicket) {
+  private buildSatisfactionSurveyUrl(_ticket: HandoffTicket) {
     const baseUrl =
       process.env.SATISFACTION_SURVEY_URL?.trim() ||
       process.env.PUBLIC_WEB_BASE_URL?.trim() ||
@@ -567,8 +557,6 @@ export class HandoffService {
     const url = new URL(baseUrl);
 
     url.searchParams.set('view', 'satisfaction-vote');
-    url.searchParams.set('ticketId', String(ticket.id));
-    url.searchParams.set('token', ticket.satisfactionToken || '');
 
     return url.toString();
   }
@@ -579,7 +567,7 @@ export class HandoffService {
     surveyUrl: string,
   ) {
     return [
-      `การให้บริการสำหรับรายการ #${ticket.id} เสร็จสิ้นแล้ว`,
+      'การให้บริการสำหรับรายการนี้เสร็จสิ้นแล้ว',
       '',
       `ผู้ให้บริการ: ${providerNames}`,
       '',

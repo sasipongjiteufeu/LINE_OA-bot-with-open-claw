@@ -234,6 +234,7 @@ describe('HandoffService', () => {
     delete process.env.BOTNOI_HANDOFF_AGENT_TRIGGER_TEXT;
     delete process.env.BOTNOI_HANDOFF_BOT_TRIGGER_TEXT;
     delete process.env.BOTNOI_COMPLETE_SECRET;
+    delete process.env.SATISFACTION_SURVEY_URL;
   });
 
   it('keeps the same open ticket thread when user replies in LINE after admin replies', async () => {
@@ -461,6 +462,8 @@ describe('HandoffService', () => {
   });
 
   it('sends a satisfaction request once when a new ticket is resolved', async () => {
+    process.env.SATISFACTION_SURVEY_URL =
+      'https://treasuryline.sru.ac.th/?view=satisfaction-vote';
     const ticketRepository = createTicketRepository();
     const messageRepository = createMessageRepository();
     const lineMessagingService = createLineMessagingService();
@@ -485,13 +488,28 @@ describe('HandoffService', () => {
     expect(lineMessagingService.sendTextMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         to: 'U305ea69929082c3f63e3de2aa330000a',
-        message: expect.stringContaining('ticketId='),
+        message: expect.stringContaining(
+          'https://treasuryline.sru.ac.th/?view=satisfaction-vote',
+        ),
       }),
     );
-    expect(lineMessagingService.sendTextMessage.mock.calls[0][0].message).toContain(
-      `ticketId=${ticket.id}`,
+    const sentMessage = lineMessagingService.sendTextMessage.mock.calls[0][0]
+      .message as string;
+    const surveyUrl = sentMessage
+      .split('\n')
+      .find((line) => line.startsWith('https://treasuryline.sru.ac.th/'));
+    expect(sentMessage).toContain('การให้บริการสำหรับรายการนี้เสร็จสิ้นแล้ว');
+    expect(sentMessage).toContain('ผู้ให้บริการ: May');
+    expect(surveyUrl).toBe(
+      'https://treasuryline.sru.ac.th/?view=satisfaction-vote',
     );
-    expect(updatedTicket?.satisfactionToken).toBeTruthy();
+    const parsedUrl = new URL(surveyUrl || '');
+
+    expect(parsedUrl.origin).toBe('https://treasuryline.sru.ac.th');
+    expect(parsedUrl.searchParams.get('view')).toBe('satisfaction-vote');
+    expect(parsedUrl.searchParams.has('ticketId')).toBe(false);
+    expect(parsedUrl.searchParams.has('token')).toBe(false);
+    expect(updatedTicket?.satisfactionToken).toBeNull();
     expect(updatedTicket?.satisfactionRequestSentAt).toBeInstanceOf(Date);
   });
 

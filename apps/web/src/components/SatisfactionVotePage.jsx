@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { API_BASE_URL, API_REQUEST_HEADERS } from '../lib/apiClient'
 
-
 async function satisfactionRequest(path, { method = 'POST', body } = {}) {
   let response
 
@@ -72,15 +71,18 @@ function SatisfactionVotePage({ onToast = () => {} }) {
   const urlState = useMemo(() => getReferenceFromUrl(), [])
   const reference = urlState.ticketId ? `ticket-${urlState.ticketId}` : urlState.reference
   const token = urlState.token
+  const isTokenFlow = Boolean(token)
   const activeRating = hoverRating || rating
-  const isSubmitted = Boolean(voteInfo?.submitted || successMessage)
+  const isSubmitted = isTokenFlow && Boolean(voteInfo?.submitted)
+  const isInputDisabled = isSubmitting || isLoadingVote || isSubmitted || (isTokenFlow && !voteInfo)
 
   useEffect(() => {
     let isMounted = true
 
     async function loadVote() {
       if (!token) {
-        setErrorMessage('ลิงก์ประเมินไม่ถูกต้อง')
+        setVoteInfo(null)
+        setErrorMessage('')
         setIsLoadingVote(false)
         return
       }
@@ -119,34 +121,50 @@ function SatisfactionVotePage({ onToast = () => {} }) {
   async function handleSubmit(event) {
     event.preventDefault()
 
+    if (isSubmitting) {
+      return
+    }
+
     if (isSubmitted) {
       setErrorMessage('รายการนี้ได้รับการประเมินแล้ว')
       return
     }
 
-    if (!rating) {
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
       setErrorMessage('กรุณาเลือกคะแนน 1 ถึง 5 ดาว')
       setSuccessMessage('')
       return
     }
 
+    const trimmedComment = comment.trim()
     setIsSubmitting(true)
     setErrorMessage('')
     setSuccessMessage('')
 
     try {
-      await satisfactionRequest(`/satisfaction/vote/${encodeURIComponent(token)}`, {
-        method: 'POST',
-        body: {
-          rating,
-          comment: comment.trim() || undefined,
-        },
-      })
+      if (isTokenFlow) {
+        await satisfactionRequest(`/satisfaction/vote/${encodeURIComponent(token)}`, {
+          method: 'POST',
+          body: {
+            rating,
+            ...(trimmedComment ? { comment: trimmedComment } : {}),
+          },
+        })
+
+        setVoteInfo((current) => (current ? { ...current, submitted: true } : current))
+      } else {
+        await satisfactionRequest('/satisfaction/feedback', {
+          body: {
+            rating,
+            sourceType: 'public_link',
+            ...(trimmedComment ? { comment: trimmedComment } : {}),
+          },
+        })
+      }
 
       setComment('')
-      setVoteInfo((current) => (current ? { ...current, submitted: true } : current))
-      setSuccessMessage('ขอบคุณ ระบบบันทึกคะแนนของคุณแล้ว')
-      onToast('ส่งคะแนนความพึงพอใจแล้ว')
+      setSuccessMessage('ขอบคุณ ระบบบันทึกแบบประเมินของคุณแล้ว')
+      onToast('ส่งแบบประเมินแล้ว')
     } catch (error) {
       setErrorMessage(error.message)
     } finally {
@@ -166,15 +184,15 @@ function SatisfactionVotePage({ onToast = () => {} }) {
           </div>
 
           <div className="mt-5">
-            <h1 className="text-3xl font-bold text-slate-950">ให้คะแนนประสบการณ์ของคุณ</h1>
+            <h1 className="text-3xl font-bold text-slate-950">แบบประเมินความพึงพอใจ</h1>
             <p className="mt-3 text-sm leading-6 text-slate-600">
-              เลือกคะแนน 1 ถึง 5 ดาว หน้านี้เปิดจากลิงก์ทั่วไปและไม่ใช้ข้อมูลโปรไฟล์ LIFF หรือ LINE
+              กรุณาประเมินความพึงพอใจต่อการให้บริการ เพื่อใช้เป็นข้อมูลในการปรับปรุงการให้บริการให้ดียิ่งขึ้น
             </p>
           </div>
 
           {isLoadingVote ? (
             <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-              กำลังตรวจสอบลิงก์ประเมิน...
+              กำลังโหลดข้อมูลแบบประเมิน...
             </div>
           ) : voteInfo ? (
             <div className="mt-5 grid gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
@@ -185,7 +203,7 @@ function SatisfactionVotePage({ onToast = () => {} }) {
 
           <div className="mt-6">
             <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-              คะแนน
+              คะแนน 1-5 ดาว
             </label>
             <div
               className="mt-3 flex justify-center gap-2 rounded-[1.5rem] border border-slate-200 bg-slate-50 px-3 py-5"
@@ -200,7 +218,7 @@ function SatisfactionVotePage({ onToast = () => {} }) {
                     type="button"
                     onClick={() => setRating(star)}
                     onMouseEnter={() => setHoverRating(star)}
-                    disabled={isLoadingVote || isSubmitted || !voteInfo}
+                    disabled={isInputDisabled}
                     className={[
                       'h-12 w-12 rounded-full text-3xl leading-none transition focus:outline-none focus:ring-4 focus:ring-amber-100 sm:h-14 sm:w-14',
                       selected
@@ -221,13 +239,14 @@ function SatisfactionVotePage({ onToast = () => {} }) {
 
           <div className="mt-5">
             <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-              ความคิดเห็น
+              ความคิดเห็นเพิ่มเติม
             </label>
             <textarea
               rows="5"
               value={comment}
               onChange={(event) => setComment(event.target.value)}
-              disabled={isLoadingVote || isSubmitted || !voteInfo}
+              disabled={isInputDisabled}
+              maxLength={1000}
               className="mt-2 w-full rounded-[1.5rem] border border-slate-200 bg-white px-4 py-4 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100"
               placeholder="แสดงความคิดเห็นเพิ่มเติม (ไม่บังคับ)"
             />
@@ -253,10 +272,10 @@ function SatisfactionVotePage({ onToast = () => {} }) {
 
           <button
             type="submit"
-            disabled={isSubmitting || isLoadingVote || isSubmitted || !voteInfo}
+            disabled={isInputDisabled}
             className="mt-6 w-full rounded-[1.2rem] bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
           >
-            {isSubmitting ? 'กำลังส่ง...' : 'ส่งคะแนน'}
+            {isSubmitting ? 'กำลังส่ง...' : 'ส่งแบบประเมิน'}
           </button>
         </form>
       </section>

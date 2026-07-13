@@ -133,6 +133,121 @@ function createMessageRepository() {
 }
 
 describe('SatisfactionService vote tokens', () => {
+  it('stores public-link feedback without a ticket token and trims optional comments', async () => {
+    const service = new SatisfactionService(
+      createFeedbackRepository() as never,
+      createTicketRepository() as never,
+      createMessageRepository() as never,
+    );
+
+    await expect(
+      service.createFeedback({
+        rating: 5,
+        comment: '  ดีมาก  ',
+        sourceType: 'public_link',
+      }),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        rating: 5,
+        reference: null,
+        comment: 'ดีมาก',
+        sourceType: 'public_link',
+      }),
+    );
+  });
+
+  it('stores public-link feedback when the comment is empty', async () => {
+    const service = new SatisfactionService(
+      createFeedbackRepository() as never,
+      createTicketRepository() as never,
+      createMessageRepository() as never,
+    );
+
+    await expect(
+      service.createFeedback({
+        rating: 4,
+        comment: '   ',
+        sourceType: 'public_link',
+      }),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        rating: 4,
+        reference: null,
+        comment: null,
+        sourceType: 'public_link',
+      }),
+    );
+  });
+
+  it('rejects public-link feedback ratings outside 1 to 5', async () => {
+    const service = new SatisfactionService(
+      createFeedbackRepository() as never,
+      createTicketRepository() as never,
+      createMessageRepository() as never,
+    );
+
+    await expect(
+      service.createFeedback({ rating: 0, sourceType: 'public_link' }),
+    ).rejects.toThrow('Rating must be an integer from 1 to 5.');
+    await expect(
+      service.createFeedback({ rating: 6, sourceType: 'public_link' }),
+    ).rejects.toThrow('Rating must be an integer from 1 to 5.');
+  });
+
+  it('rejects duplicate public-link feedback submitted in a very short interval', async () => {
+    const service = new SatisfactionService(
+      createFeedbackRepository() as never,
+      createTicketRepository() as never,
+      createMessageRepository() as never,
+    );
+
+    await service.createFeedback({
+      rating: 5,
+      comment: 'same payload',
+      sourceType: 'public_link',
+    });
+
+    await expect(
+      service.createFeedback({
+        rating: 5,
+        comment: 'same payload',
+        sourceType: 'public_link',
+      }),
+    ).rejects.toThrow(
+      'Please wait a moment before submitting another evaluation.',
+    );
+  });
+
+  it('includes public-link feedback in the overall satisfaction report', async () => {
+    const feedbackRepository = createFeedbackRepository();
+    const service = new SatisfactionService(
+      feedbackRepository as never,
+      createTicketRepository() as never,
+      createMessageRepository() as never,
+    );
+
+    await service.createFeedback({
+      rating: 5,
+      comment: 'public feedback',
+      sourceType: 'public_link',
+    });
+
+    await expect(service.getReport()).resolves.toEqual(
+      expect.objectContaining({
+        total: 1,
+        averageRating: 5,
+        feedback: [
+          expect.objectContaining({
+            rating: 5,
+            reference: null,
+            comment: 'public feedback',
+            sourceType: 'public_link',
+          }),
+        ],
+      }),
+    );
+  });
+
   it('returns ticket metadata for a valid satisfaction token', async () => {
     const ticketRepository = createTicketRepository();
     const service = new SatisfactionService(

@@ -66,7 +66,7 @@ function toDocumentWithUrl(document) {
   }
 }
 
-function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
+function DocumentsPage({ onToast = () => {} }) {
   const [currentPath, setCurrentPath] = useState(ROOT_PATH)
   const [breadcrumbs, setBreadcrumbs] = useState([{ name: 'เอกสาร', path: ROOT_PATH }])
   const [categories, setCategories] = useState([])
@@ -80,15 +80,6 @@ function DocumentsPage({ onToast = () => {}, onRegisterHeaderAction }) {
   const [message, setMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const fileInputRef = useRef(null)
-
-  useEffect(() => {
-    if (!onRegisterHeaderAction) {
-      return undefined
-    }
-
-    onRegisterHeaderAction(null)
-    return undefined
-  }, [onRegisterHeaderAction])
 
   useEffect(() => {
     let isMounted = true

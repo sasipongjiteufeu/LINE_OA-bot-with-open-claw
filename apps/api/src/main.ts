@@ -1,7 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
-function getConfiguredCorsOrigins() {
+export function getConfiguredCorsOrigins() {
   const defaultOrigins = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
@@ -10,17 +10,18 @@ function getConfiguredCorsOrigins() {
     'http://localhost:3000',
     'https://line-oa-bot-nu.vercel.app',
     'https://lineoa-37q9zfzvl-sasipongjiteufeus-projects.vercel.app',
+    'https://treasuryline.sru.ac.th',
     'https://lineoa.ngrok.dev',
   ];
 
-  return Array.from(new Set((process.env.CORS_ORIGINS || defaultOrigins.join(','))
+  return Array.from(new Set(`${defaultOrigins.join(',')},${process.env.CORS_ORIGINS || ''}`
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean)
     .map((origin) => origin.replace(/\/$/, ''))));
 }
 
-function isAllowedVercelPreviewOrigin(origin: string) {
+export function isAllowedVercelPreviewOrigin(origin: string) {
   try {
     const url = new URL(origin);
 
@@ -38,7 +39,7 @@ function isAllowedVercelPreviewOrigin(origin: string) {
   }
 }
 
-function isAllowedCorsOrigin(origin: string, corsOrigins: string[]) {
+export function isAllowedCorsOrigin(origin: string, corsOrigins: string[]) {
   const normalizedOrigin = origin.replace(/\/$/, '');
 
   return (
@@ -87,4 +88,6 @@ async function bootstrap() {
 
   await app.listen(Number(process.env.APP_PORT ?? process.env.PORT ?? 3000));
 }
-bootstrap();
+if (process.env.NODE_ENV !== 'test') {
+  void bootstrap();
+}

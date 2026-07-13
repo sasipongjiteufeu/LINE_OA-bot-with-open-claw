@@ -6,6 +6,7 @@ import { HandoffTicket } from '../handoff/entities/handoff-ticket.entity';
 import { SatisfactionFeedback } from './entities/satisfaction-feedback.entity';
 
 export interface CreateSatisfactionFeedbackInput {
+  clientKey?: string;
   rating?: number;
   reference?: string;
   comment?: string;
@@ -88,8 +89,13 @@ interface ParsedReportDateRange {
   to: Date | null;
 }
 
+const MAX_COMMENT_LENGTH = 1000;
+const PUBLIC_FEEDBACK_THROTTLE_MS = 1000;
+
 @Injectable()
 export class SatisfactionService {
+  private readonly publicFeedbackAttempts = new Map<string, number>();
+
   constructor(
     @InjectRepository(SatisfactionFeedback)
     private readonly satisfactionFeedbackRepository: Repository<SatisfactionFeedback>,
@@ -106,14 +112,49 @@ export class SatisfactionService {
       throw new BadRequestException('Rating must be an integer from 1 to 5.');
     }
 
+    const comment = input.comment?.trim() || '';
+    const sourceType = input.sourceType?.trim() || 'public_link';
+
+    if (comment.length > MAX_COMMENT_LENGTH) {
+      throw new BadRequestException(
+        `Comment must be ${MAX_COMMENT_LENGTH} characters or fewer.`,
+      );
+    }
+
+    this.enforcePublicFeedbackThrottle(
+      sourceType,
+      input.clientKey?.trim() || 'anonymous',
+    );
+
     const savedFeedback = await this.satisfactionFeedbackRepository.save({
       rating,
       reference: input.reference?.trim() || null,
-      comment: input.comment?.trim() || null,
-      sourceType: input.sourceType?.trim() || 'public_link',
+      comment: comment || null,
+      sourceType,
     });
 
     return this.toFeedbackResponse(savedFeedback);
+  }
+
+  private enforcePublicFeedbackThrottle(
+    sourceType: string,
+    clientKey: string,
+  ) {
+    if (sourceType !== 'public_link') {
+      return;
+    }
+
+    const key = `${sourceType}:${clientKey}`;
+    const now = Date.now();
+    const lastAttemptAt = this.publicFeedbackAttempts.get(key) || 0;
+
+    if (now - lastAttemptAt < PUBLIC_FEEDBACK_THROTTLE_MS) {
+      throw new BadRequestException(
+        'Please wait a moment before submitting another evaluation.',
+      );
+    }
+
+    this.publicFeedbackAttempts.set(key, now);
   }
 
   async getVoteByToken(token: string): Promise<SatisfactionVoteResponse> {

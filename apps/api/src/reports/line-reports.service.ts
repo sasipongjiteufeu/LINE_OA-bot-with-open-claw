@@ -257,13 +257,17 @@ export class LineReportsService {
         return {
           id: `feedback-${feedback.id}`,
           itemType: 'feedback',
-          itemTypeLabel: 'คะแนนความพึงพอใจ',
+          itemTypeLabel: linkedTicket
+            ? 'คะแนนความพึงพอใจ'
+            : 'แบบประเมินสาธารณะ',
           referenceId: feedback.reference,
           lineUserId: feedback.reference,
           displayName: linkedTicket?.displayName || null,
           assignedTo: this.normalizeAssigneeList(linkedTicket?.assignedTo),
           status: `${feedback.rating}/5`,
-          sourceType: feedback.sourceType,
+          sourceType: linkedTicket
+            ? feedback.sourceType
+            : 'แบบประเมินสาธารณะ',
           message: feedback.comment || `ให้คะแนน ${feedback.rating}/5`,
           satisfaction: this.toSatisfactionDetail(feedback),
           createdAt: feedback.createdAt.toISOString(),
@@ -345,7 +349,7 @@ export class LineReportsService {
 
     return feedback.filter((item) => {
       const referenceKey = this.normalizeReferenceKey(item.reference);
-      return referenceKey ? ticketKeys.has(referenceKey) : true;
+      return referenceKey ? ticketKeys.has(referenceKey) : false;
     });
   }
 
