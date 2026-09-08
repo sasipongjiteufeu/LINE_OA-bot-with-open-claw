@@ -38,6 +38,7 @@ export interface SatisfactionDetail {
   level: string;
   comment: string;
   evaluatedAt: string | null;
+  staffName: string | null;
 }
 
 @Injectable()
@@ -80,7 +81,7 @@ export class LineReportsService {
         order: { createdAt: 'DESC', id: 'DESC' },
       }),
     ]);
-    const feedback = this.filterFeedbackForTickets(allFeedback, tickets);
+    const feedback = this.filterFeedbackForUser(allFeedback, tickets, currentUser);
 
     return this.buildReport('MY_REPORT', currentUser, currentUser, input, dateRange, {
       feedback,
@@ -253,19 +254,22 @@ export class LineReportsService {
       }),
       ...data.feedback.map((feedback) => {
         const linkedTicket = this.findTicketForFeedback(feedback, ticketLookup);
+        const isTicketSurvey = Boolean(linkedTicket) || feedback.sourceType === 'ticket_survey';
 
         return {
           id: `feedback-${feedback.id}`,
           itemType: 'feedback',
-          itemTypeLabel: linkedTicket
+          itemTypeLabel: isTicketSurvey
             ? 'คะแนนความพึงพอใจ'
             : 'แบบประเมินสาธารณะ',
           referenceId: feedback.reference,
           lineUserId: feedback.reference,
           displayName: linkedTicket?.displayName || null,
-          assignedTo: this.normalizeAssigneeList(linkedTicket?.assignedTo),
+          assignedTo:
+            feedback.staffName?.trim() ||
+            this.normalizeAssigneeList(linkedTicket?.assignedTo),
           status: `${feedback.rating}/5`,
-          sourceType: linkedTicket
+          sourceType: isTicketSurvey
             ? feedback.sourceType
             : 'แบบประเมินสาธารณะ',
           message: feedback.comment || `ให้คะแนน ${feedback.rating}/5`,
@@ -335,19 +339,25 @@ export class LineReportsService {
     };
   }
 
-  private filterFeedbackForTickets(
+  private filterFeedbackForUser(
     feedback: SatisfactionFeedback[],
     tickets: HandoffTicket[],
+    currentUser: PublicLoginUser,
   ) {
-    if (!tickets.length) {
-      return [];
-    }
-
     const ticketKeys = new Set(
       tickets.flatMap((ticket) => this.getTicketReferenceKeys(ticket)),
     );
+    const currentUserName = this.normalizeMatchKey(
+      currentUser.name || currentUser.username,
+    );
 
     return feedback.filter((item) => {
+      const staffId = item.staffId?.trim();
+      if (staffId) return staffId === currentUser.id;
+
+      const staffName = this.normalizeMatchKey(item.staffName);
+      if (staffName) return staffName === currentUserName;
+
       const referenceKey = this.normalizeReferenceKey(item.reference);
       return referenceKey ? ticketKeys.has(referenceKey) : false;
     });
@@ -438,6 +448,7 @@ export class LineReportsService {
         level: 'ยังไม่มีการประเมิน',
         comment: '',
         evaluatedAt: null,
+        staffName: null,
       };
     }
 
@@ -446,6 +457,7 @@ export class LineReportsService {
       level: this.getRatingLevelLabel(feedback.rating),
       comment: feedback.comment || '',
       evaluatedAt: feedback.createdAt.toISOString(),
+      staffName: feedback.staffName?.trim() || null,
     };
   }
 

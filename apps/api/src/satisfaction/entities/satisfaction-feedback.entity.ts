@@ -11,6 +11,12 @@ export class SatisfactionFeedback {
   @Column({ name: 'reference', type: 'varchar', length: 255, nullable: true })
   reference!: string | null;
 
+  @Column({ name: 'staff_id', type: 'varchar', length: 36, nullable: true })
+  staffId!: string | null;
+
+  @Column({ name: 'staff_name', type: 'varchar', length: 255, nullable: true })
+  staffName!: string | null;
+
   @Column({ name: 'comment', type: 'text', nullable: true })
   comment!: string | null;
 

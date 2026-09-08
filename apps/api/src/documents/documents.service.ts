@@ -185,6 +185,60 @@ export class DocumentsService {
     return documents.map((document) => this.toPublicDocument(document));
   }
 
+  async deleteCategory(id: string) {
+    const normalizedId = typeof id === 'string' ? id.trim() : '';
+
+    if (!normalizedId || !/^[a-z0-9-]+$/iu.test(normalizedId)) {
+      throw new NotFoundException('ไม่พบหมวดหมู่ที่ต้องการลบ');
+    }
+
+    const category = await this.documentCategoryRepository.findOneBy({
+      id: normalizedId,
+    });
+
+    if (!category) {
+      throw new NotFoundException('ไม่พบหมวดหมู่ที่ต้องการลบ');
+    }
+
+    const path = this.normalizePath(category.path);
+    if (path === '/') {
+      throw new BadRequestException('ไม่สามารถลบหมวดหมู่เอกสารหลักได้');
+    }
+
+    const pathParameters = { path, descendantPrefix: `${path}/` };
+    // Match the literal folder boundary; category names may contain % or _.
+    const [hasDocuments, hasCategories] = await Promise.all([
+      this.documentRepository
+        .createQueryBuilder('document')
+        .where(
+          '(document.path = :path OR LEFT(document.path, CHAR_LENGTH(:descendantPrefix)) = :descendantPrefix)',
+          pathParameters,
+        )
+        .getExists(),
+      this.documentCategoryRepository
+        .createQueryBuilder('category')
+        .where('category.id <> :id', { id: normalizedId })
+        .andWhere(
+          '(category.path = :path OR LEFT(category.path, CHAR_LENGTH(:descendantPrefix)) = :descendantPrefix)',
+          pathParameters,
+        )
+        .getExists(),
+    ]);
+
+    if (hasDocuments || hasCategories) {
+      throw new BadRequestException(
+        'หมวดหมู่นี้ยังมีเอกสารหรือหมวดหมู่ย่อย กรุณาย้ายหรือลบรายการภายในก่อนลบหมวดหมู่',
+      );
+    }
+
+    const result = await this.documentCategoryRepository.delete(normalizedId);
+    if (!result.affected) {
+      throw new NotFoundException('ไม่พบหมวดหมู่ที่ต้องการลบ');
+    }
+
+    return { deleted: true, id: normalizedId };
+  }
+
   async createDocument(
     file?: UploadedDocumentFile,
     pathInput?: string,

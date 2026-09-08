@@ -62,6 +62,10 @@ function SatisfactionVotePage({ onToast = () => {} }) {
   const [rating, setRating] = useState(0)
   const [hoverRating, setHoverRating] = useState(0)
   const [comment, setComment] = useState('')
+  const [staffOptions, setStaffOptions] = useState([])
+  const [selectedStaffId, setSelectedStaffId] = useState('')
+  const [loadError, setLoadError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [errorMessage, setErrorMessage] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
   const [voteInfo, setVoteInfo] = useState(null)
@@ -74,35 +78,38 @@ function SatisfactionVotePage({ onToast = () => {} }) {
   const isTokenFlow = Boolean(token)
   const activeRating = hoverRating || rating
   const isSubmitted = isTokenFlow && Boolean(voteInfo?.submitted)
-  const isInputDisabled = isSubmitting || isLoadingVote || isSubmitted || (isTokenFlow && !voteInfo)
+  const isInputDisabled = isSubmitting || isLoadingVote || isSubmitted || Boolean(loadError)
+    || !staffOptions.length || (isTokenFlow && !voteInfo)
 
   useEffect(() => {
     let isMounted = true
 
     async function loadVote() {
-      if (!token) {
-        setVoteInfo(null)
-        setErrorMessage('')
-        setIsLoadingVote(false)
-        return
-      }
+      setIsLoadingVote(true)
+      setLoadError('')
 
       try {
-        const result = await satisfactionRequest(`/satisfaction/vote/${encodeURIComponent(token)}`, {
-          method: 'GET',
-        })
+        const [staff, result] = await Promise.all([
+          satisfactionRequest('/satisfaction/staff', { method: 'GET' }),
+          token
+            ? satisfactionRequest(`/satisfaction/vote/${encodeURIComponent(token)}`, {
+                method: 'GET',
+              })
+            : Promise.resolve(null),
+        ])
 
         if (!isMounted) {
           return
         }
 
+        setStaffOptions(Array.isArray(staff) ? staff : [])
         setVoteInfo(result)
         if (result?.submitted) {
           setSuccessMessage('รายการนี้ได้รับการประเมินแล้ว')
         }
       } catch (error) {
         if (isMounted) {
-          setErrorMessage(error.message || 'ลิงก์ประเมินไม่ถูกต้อง')
+          setLoadError(error.message || 'ไม่สามารถโหลดข้อมูลแบบประเมินได้')
         }
       } finally {
         if (isMounted) {
@@ -116,7 +123,7 @@ function SatisfactionVotePage({ onToast = () => {} }) {
     return () => {
       isMounted = false
     }
-  }, [token])
+  }, [token, loadAttempt])
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -127,6 +134,16 @@ function SatisfactionVotePage({ onToast = () => {} }) {
 
     if (isSubmitted) {
       setErrorMessage('รายการนี้ได้รับการประเมินแล้ว')
+      return
+    }
+
+    if (isInputDisabled) {
+      return
+    }
+
+    if (!staffOptions.some((staff) => staff.id === selectedStaffId)) {
+      setErrorMessage('กรุณาเลือกเจ้าหน้าที่ที่ต้องการให้คะแนน')
+      setSuccessMessage('')
       return
     }
 
@@ -147,6 +164,7 @@ function SatisfactionVotePage({ onToast = () => {} }) {
           method: 'POST',
           body: {
             rating,
+            staffId: selectedStaffId,
             ...(trimmedComment ? { comment: trimmedComment } : {}),
           },
         })
@@ -156,6 +174,7 @@ function SatisfactionVotePage({ onToast = () => {} }) {
         await satisfactionRequest('/satisfaction/feedback', {
           body: {
             rating,
+            staffId: selectedStaffId,
             sourceType: 'public_link',
             ...(trimmedComment ? { comment: trimmedComment } : {}),
           },
@@ -198,6 +217,54 @@ function SatisfactionVotePage({ onToast = () => {} }) {
             <div className="mt-5 grid gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
               <div>Ticket #{voteInfo.ticketId}</div>
               <div>ผู้ให้บริการ: {voteInfo.providerNames || 'เจ้าหน้าที่ผู้ดูแลระบบ'}</div>
+            </div>
+          ) : null}
+
+          {loadError ? (
+            <div role="alert" className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              <p>{loadError}</p>
+              <button
+                type="button"
+                onClick={() => setLoadAttempt((current) => current + 1)}
+                disabled={isLoadingVote}
+                className="mt-2 font-semibold underline underline-offset-4 disabled:cursor-not-allowed"
+              >
+                ลองโหลดอีกครั้ง
+              </button>
+            </div>
+          ) : null}
+
+          {!isSubmitted ? (
+            <div className="mt-6">
+              <label htmlFor="satisfaction-staff" className="text-sm font-semibold text-slate-700">
+                เจ้าหน้าที่ที่ต้องการให้คะแนน
+              </label>
+              <select
+                id="satisfaction-staff"
+                name="staffId"
+                value={selectedStaffId}
+                onChange={(event) => {
+                  setSelectedStaffId(event.target.value)
+                  setErrorMessage('')
+                  setSuccessMessage('')
+                }}
+                disabled={isInputDisabled}
+                required
+                aria-describedby="satisfaction-staff-help"
+                className="mt-2 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-100 disabled:cursor-not-allowed disabled:bg-slate-50"
+              >
+                <option value="">
+                  {isLoadingVote ? 'กำลังโหลดรายชื่อเจ้าหน้าที่...' : 'กรุณาเลือกชื่อเจ้าหน้าที่'}
+                </option>
+                {staffOptions.map((staff) => (
+                  <option key={staff.id} value={staff.id}>{staff.name}</option>
+                ))}
+              </select>
+              <p id="satisfaction-staff-help" className="mt-2 text-xs leading-5 text-slate-500">
+                {!isLoadingVote && !loadError && !staffOptions.length
+                  ? 'ยังไม่มีรายชื่อเจ้าหน้าที่สำหรับประเมิน กรุณาติดต่อผู้ดูแลระบบ'
+                  : 'เลือกชื่อเจ้าหน้าที่ผู้ให้บริการที่คุณต้องการประเมิน'}
+              </p>
             </div>
           ) : null}
 
@@ -259,13 +326,13 @@ function SatisfactionVotePage({ onToast = () => {} }) {
           ) : null}
 
           {successMessage ? (
-            <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+            <div role="status" className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
               {successMessage}
             </div>
           ) : null}
 
           {errorMessage ? (
-            <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            <div role="alert" className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
               {errorMessage}
             </div>
           ) : null}

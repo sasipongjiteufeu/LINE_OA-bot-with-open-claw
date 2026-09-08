@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Between, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import { HandoffMessage } from '../handoff/entities/handoff-message.entity';
 import { HandoffTicket } from '../handoff/entities/handoff-ticket.entity';
+import { Login } from '../login/entities/login.entity';
 import { SatisfactionFeedback } from './entities/satisfaction-feedback.entity';
 
 export interface CreateSatisfactionFeedbackInput {
@@ -11,12 +12,19 @@ export interface CreateSatisfactionFeedbackInput {
   reference?: string;
   comment?: string;
   sourceType?: string;
+  staffId?: string;
 }
 
 export interface SubmitSatisfactionVoteInput {
   rating?: number;
   score?: number;
   comment?: string;
+  staffId?: string;
+}
+
+export interface SatisfactionStaffResponse {
+  id: string;
+  name: string;
 }
 
 export interface SatisfactionVoteResponse {
@@ -30,6 +38,8 @@ export interface SatisfactionFeedbackResponse {
   id: number;
   rating: number;
   reference: string | null;
+  staffId: string | null;
+  staffName: string | null;
   comment: string | null;
   sourceType: string;
   createdAt: string;
@@ -103,7 +113,27 @@ export class SatisfactionService {
     private readonly handoffTicketRepository: Repository<HandoffTicket>,
     @InjectRepository(HandoffMessage)
     private readonly handoffMessageRepository: Repository<HandoffMessage>,
+    @InjectRepository(Login)
+    private readonly loginRepository: Repository<Login>,
   ) {}
+
+  async getStaff(): Promise<SatisfactionStaffResponse[]> {
+    const users = await this.loginRepository.find({
+      select: { id: true, name: true },
+      order: { name: 'ASC' },
+    });
+
+    return users
+      .flatMap((user) => {
+        const name = this.getEligibleStaffName(user.name);
+
+        return name ? [{ id: user.id, name }] : [];
+      })
+      .sort((first, second) =>
+        first.name.localeCompare(second.name, 'th') ||
+        first.id.localeCompare(second.id),
+      );
+  }
 
   async createFeedback(input: CreateSatisfactionFeedbackInput = {}) {
     const rating = Number(input.rating);
@@ -121,6 +151,8 @@ export class SatisfactionService {
       );
     }
 
+    const staff = await this.resolveSelectedStaff(input.staffId);
+
     this.enforcePublicFeedbackThrottle(
       sourceType,
       input.clientKey?.trim() || 'anonymous',
@@ -131,6 +163,7 @@ export class SatisfactionService {
       reference: input.reference?.trim() || null,
       comment: comment || null,
       sourceType,
+      ...staff,
     });
 
     return this.toFeedbackResponse(savedFeedback);
@@ -184,6 +217,7 @@ export class SatisfactionService {
       throw new BadRequestException('Rating must be an integer from 1 to 5.');
     }
 
+    const staff = await this.resolveSelectedStaff(input.staffId);
     const reference = this.getTicketFeedbackReference(ticket);
     const existingFeedback = await this.satisfactionFeedbackRepository.find({
       where: {
@@ -203,6 +237,7 @@ export class SatisfactionService {
       reference,
       comment: input.comment?.trim() || null,
       sourceType: 'ticket_survey',
+      ...staff,
     });
 
     ticket.satisfactionSubmittedAt = new Date();
@@ -457,10 +492,46 @@ export class SatisfactionService {
       id: feedback.id,
       rating: feedback.rating,
       reference: feedback.reference,
+      staffId: feedback.staffId ?? null,
+      staffName: feedback.staffName ?? null,
       comment: feedback.comment,
       sourceType: feedback.sourceType,
       createdAt: feedback.createdAt.toISOString(),
     };
+  }
+
+  private getEligibleStaffName(value: unknown) {
+    if (typeof value !== 'string') {
+      return null;
+    }
+
+    const name = value.trim();
+
+    return name && !['system', 'ระบบ'].includes(name.toLocaleLowerCase())
+      ? name
+      : null;
+  }
+
+  private async resolveSelectedStaff(staffId: unknown) {
+    if (staffId === undefined) {
+      return { staffId: null, staffName: null };
+    }
+
+    if (typeof staffId !== 'string' || !staffId.trim()) {
+      throw new BadRequestException('กรุณาเลือกเจ้าหน้าที่ที่ต้องการประเมิน');
+    }
+
+    const user = await this.loginRepository.findOne({
+      select: { id: true, name: true },
+      where: { id: staffId.trim() },
+    });
+    const name = this.getEligibleStaffName(user?.name);
+
+    if (!user || !name) {
+      throw new BadRequestException('ไม่พบเจ้าหน้าที่ที่เลือก กรุณาเลือกเจ้าหน้าที่อีกครั้ง');
+    }
+
+    return { staffId: user.id, staffName: name };
   }
 
   private async getTicketBySatisfactionToken(token: string) {

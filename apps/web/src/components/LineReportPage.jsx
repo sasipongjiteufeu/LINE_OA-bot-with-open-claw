@@ -296,6 +296,11 @@ function ReportTable({ details = [] }) {
                   <td className="px-3 py-3 text-slate-700">{item.message || '-'}</td>
                   <td className="px-3 py-3 text-slate-700">
                     {satisfaction.level || 'ยังไม่มีการประเมิน'}
+                    {satisfaction.staffName ? (
+                      <div className="mt-1 text-xs text-slate-500">
+                        ประเมิน: {satisfaction.staffName}
+                      </div>
+                    ) : null}
                   </td>
                   <td className="px-3 py-3 text-slate-700">
                     {hasEvaluation ? formatScore(satisfaction.score) : '-'}

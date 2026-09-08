@@ -76,6 +76,7 @@ function DocumentsPage({ onToast = () => {} }) {
   const [isLoading, setIsLoading] = useState(true)
   const [isUploading, setIsUploading] = useState(false)
   const [isCreatingCategory, setIsCreatingCategory] = useState(false)
+  const [deletingCategoryId, setDeletingCategoryId] = useState('')
   const [deletingDocumentId, setDeletingDocumentId] = useState('')
   const [message, setMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
@@ -167,6 +168,40 @@ function DocumentsPage({ onToast = () => {} }) {
       setErrorMessage(error.message)
     } finally {
       setIsCreatingCategory(false)
+    }
+  }
+
+  async function handleDeleteCategory(category) {
+    if (deletingCategoryId) {
+      return
+    }
+
+    const shouldDelete = window.confirm(
+      `ต้องการลบหมวดหมู่ "${category.name}" หรือไม่?\n\nลบได้เฉพาะหมวดหมู่ที่ไม่มีเอกสารหรือหมวดหมู่ย่อย`,
+    )
+
+    if (!shouldDelete) {
+      return
+    }
+
+    setDeletingCategoryId(category.id)
+    setErrorMessage('')
+    setMessage('')
+
+    try {
+      await documentRequest(`/documents/categories/${encodeURIComponent(category.id)}`, {
+        method: 'DELETE',
+      })
+
+      setCategories((currentCategories) =>
+        currentCategories.filter((currentCategory) => currentCategory.id !== category.id),
+      )
+      setMessage(`ลบหมวดหมู่ ${category.name} แล้ว`)
+      onToast('ลบหมวดหมู่แล้ว')
+    } catch (error) {
+      setErrorMessage(error.message)
+    } finally {
+      setDeletingCategoryId('')
     }
   }
 
@@ -383,13 +418,13 @@ function DocumentsPage({ onToast = () => {} }) {
           </div>
 
           {message ? (
-            <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+            <div role="status" className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
               {message}
             </div>
           ) : null}
 
           {errorMessage ? (
-            <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            <div role="alert" className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
               {errorMessage}
             </div>
           ) : null}
@@ -405,18 +440,34 @@ function DocumentsPage({ onToast = () => {} }) {
                 {categories.length ? (
                   <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
                     {categories.map((category) => (
-                      <button
+                      <div
                         key={category.id}
-                        type="button"
-                        onClick={() => setCurrentPath(normalizePath(category.path))}
-                        className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left transition hover:border-slate-300 hover:bg-slate-50"
+                        className="overflow-hidden rounded-2xl border border-slate-200 bg-white"
                       >
-                        <div className="font-semibold text-slate-900">{category.name}</div>
-                        <div className="mt-1 break-all text-xs text-slate-500">{category.path}</div>
-                        <div className="mt-2 text-xs font-semibold text-slate-600">
-                          {category.fileCount || 0} ไฟล์
+                        <button
+                          type="button"
+                          onClick={() => setCurrentPath(normalizePath(category.path))}
+                          disabled={deletingCategoryId === category.id}
+                          className="w-full px-4 py-3 text-left transition hover:bg-slate-50 focus-visible:outline-offset-[-2px] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <div className="break-words font-semibold text-slate-900">{category.name}</div>
+                          <div className="mt-1 break-all text-xs text-slate-500">{category.path}</div>
+                          <div className="mt-2 text-xs font-semibold text-slate-600">
+                            {category.fileCount || 0} ไฟล์
+                          </div>
+                        </button>
+                        <div className="flex justify-end border-t border-slate-100 px-4 py-2">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCategory(category)}
+                            disabled={Boolean(deletingCategoryId)}
+                            aria-label={`ลบหมวดหมู่ ${category.name}`}
+                            className="rounded-xl border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
+                          >
+                            {deletingCategoryId === category.id ? 'กำลังลบ...' : 'ลบหมวดหมู่'}
+                          </button>
                         </div>
-                      </button>
+                      </div>
                     ))}
                   </div>
                 ) : (

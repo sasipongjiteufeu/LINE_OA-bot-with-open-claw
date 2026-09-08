@@ -18,6 +18,8 @@ type FeedbackRecord = {
   id: number;
   rating: number;
   reference: string | null;
+  staffId: string | null;
+  staffName: string | null;
   comment: string | null;
   sourceType: string;
   createdAt: Date;
@@ -102,6 +104,8 @@ function createFeedbackRepository() {
         id: ++feedbackId,
         rating: value.rating ?? 0,
         reference: value.reference ?? null,
+        staffId: value.staffId ?? null,
+        staffName: value.staffName ?? null,
         comment: value.comment ?? null,
         sourceType: value.sourceType ?? 'ticket_survey',
         createdAt: new Date(),
@@ -132,12 +136,30 @@ function createMessageRepository() {
   };
 }
 
+const STAFF_ID = '00000000-0000-4000-8000-000000000001';
+
+function createLoginRepository(
+  users: { id: string; name: string | null }[] = [
+    { id: STAFF_ID, name: '  สมใจ ใจดี  ' },
+  ],
+) {
+  return {
+    find: jest.fn(async () => users.map((user) => ({ ...user }))),
+    findOne: jest.fn(async ({ where }: { where: { id: string } }) => {
+      const user = users.find((entry) => entry.id === where.id);
+
+      return user ? { ...user } : null;
+    }),
+  };
+}
+
 describe('SatisfactionService vote tokens', () => {
   it('stores public-link feedback without a ticket token and trims optional comments', async () => {
     const service = new SatisfactionService(
       createFeedbackRepository() as never,
       createTicketRepository() as never,
       createMessageRepository() as never,
+      createLoginRepository() as never,
     );
 
     await expect(
@@ -150,6 +172,8 @@ describe('SatisfactionService vote tokens', () => {
       expect.objectContaining({
         rating: 5,
         reference: null,
+        staffId: null,
+        staffName: null,
         comment: 'ดีมาก',
         sourceType: 'public_link',
       }),
@@ -161,6 +185,7 @@ describe('SatisfactionService vote tokens', () => {
       createFeedbackRepository() as never,
       createTicketRepository() as never,
       createMessageRepository() as never,
+      createLoginRepository() as never,
     );
 
     await expect(
@@ -184,6 +209,7 @@ describe('SatisfactionService vote tokens', () => {
       createFeedbackRepository() as never,
       createTicketRepository() as never,
       createMessageRepository() as never,
+      createLoginRepository() as never,
     );
 
     await expect(
@@ -199,6 +225,7 @@ describe('SatisfactionService vote tokens', () => {
       createFeedbackRepository() as never,
       createTicketRepository() as never,
       createMessageRepository() as never,
+      createLoginRepository() as never,
     );
 
     await service.createFeedback({
@@ -224,6 +251,7 @@ describe('SatisfactionService vote tokens', () => {
       feedbackRepository as never,
       createTicketRepository() as never,
       createMessageRepository() as never,
+      createLoginRepository() as never,
     );
 
     await service.createFeedback({
@@ -254,6 +282,7 @@ describe('SatisfactionService vote tokens', () => {
       createFeedbackRepository() as never,
       ticketRepository as never,
       createMessageRepository() as never,
+      createLoginRepository() as never,
     );
     const ticket = await ticketRepository.save({
       assignedTo: 'ระบบ, Panita Phetchit, beer, Panita Phetchit',
@@ -273,6 +302,7 @@ describe('SatisfactionService vote tokens', () => {
       createFeedbackRepository() as never,
       createTicketRepository() as never,
       createMessageRepository() as never,
+      createLoginRepository() as never,
     );
 
     await expect(service.submitVoteByToken('bad-token', { rating: 5 })).rejects.toThrow(
@@ -287,6 +317,7 @@ describe('SatisfactionService vote tokens', () => {
       feedbackRepository as never,
       ticketRepository as never,
       createMessageRepository() as never,
+      createLoginRepository() as never,
     );
     const ticket = await ticketRepository.save({
       satisfactionToken: 'valid-token',
@@ -317,4 +348,151 @@ describe('SatisfactionService vote tokens', () => {
       service.submitVoteByToken('valid-token', { rating: 4 }),
     ).rejects.toThrow('รายการนี้ได้รับการประเมินแล้ว');
   });
+});
+
+describe('SatisfactionService staff selection', () => {
+  it('lists only named staff and exposes only their identifiers and trimmed names', async () => {
+    const loginRepository = createLoginRepository([
+      {
+        id: STAFF_ID,
+        name: '  สมใจ ใจดี  ',
+        usernameEncrypted: 'private username',
+        passwordHash: 'private password',
+      } as { id: string; name: string },
+      { id: 'another-staff', name: 'กมล' },
+      { id: 'same-name', name: 'สมใจ ใจดี' },
+      { id: 'unnamed', name: null },
+      { id: 'blank', name: '   ' },
+      { id: 'system', name: ' SYSTEM ' },
+      { id: 'thai-system', name: ' ระบบ ' },
+    ]);
+    const service = new SatisfactionService(
+      createFeedbackRepository() as never,
+      createTicketRepository() as never,
+      createMessageRepository() as never,
+      loginRepository as never,
+    );
+
+    await expect(service.getStaff()).resolves.toEqual([
+      { id: 'another-staff', name: 'กมล' },
+      { id: STAFF_ID, name: 'สมใจ ใจดี' },
+      { id: 'same-name', name: 'สมใจ ใจดี' },
+    ]);
+    expect(loginRepository.find).toHaveBeenCalledWith({
+      select: { id: true, name: true },
+      order: { name: 'ASC' },
+    });
+  });
+
+  it('stores the selected staff identity and snapshots the name in public feedback and reports', async () => {
+    const users = [{ id: STAFF_ID, name: '  สมใจ ใจดี  ' }];
+    const service = new SatisfactionService(
+      createFeedbackRepository() as never,
+      createTicketRepository() as never,
+      createMessageRepository() as never,
+      createLoginRepository(users) as never,
+    );
+
+    const feedback = await service.createFeedback({
+      rating: 5,
+      staffId: ` ${STAFF_ID} `,
+    });
+    expect(feedback).toEqual(
+      expect.objectContaining({
+        staffId: STAFF_ID,
+        staffName: 'สมใจ ใจดี',
+        reference: null,
+      }),
+    );
+
+    users[0].name = 'ชื่อใหม่';
+    users.splice(0);
+    const report = await service.getReport();
+    expect(report.feedback).toEqual([feedback]);
+    expect(report.recentFeedback).toEqual([feedback]);
+    expect(report.ticketCount).toBe(0);
+  });
+
+  it.each(['', '   ', null, 42, {}, [], 'deleted', 'blank', 'unnamed', 'system', 'thai-system'])(
+    'rejects invalid or ineligible public staff selection %p without saving feedback',
+    async (staffId) => {
+      const feedbackRepository = createFeedbackRepository();
+      const service = new SatisfactionService(
+        feedbackRepository as never,
+        createTicketRepository() as never,
+        createMessageRepository() as never,
+        createLoginRepository([
+          { id: 'blank', name: '  ' },
+          { id: 'unnamed', name: null },
+          { id: 'system', name: 'System' },
+          { id: 'thai-system', name: 'ระบบ' },
+        ]) as never,
+      );
+
+      await expect(
+        service.createFeedback({ rating: 5, staffId: staffId as never }),
+      ).rejects.toThrow(/เจ้าหน้าที่/);
+      expect(await feedbackRepository.find()).toEqual([]);
+    },
+  );
+
+  it('stores selected staff on token feedback while preserving the ticket reference', async () => {
+    const ticketRepository = createTicketRepository();
+    const service = new SatisfactionService(
+      createFeedbackRepository() as never,
+      ticketRepository as never,
+      createMessageRepository() as never,
+      createLoginRepository() as never,
+    );
+    const ticket = await ticketRepository.save({
+      satisfactionToken: 'staff-vote-token',
+      assignedTo: 'เจ้าหน้าที่คนอื่น',
+    });
+
+    const result = await service.submitVoteByToken('staff-vote-token', {
+      rating: 4,
+      staffId: STAFF_ID,
+    });
+
+    expect(result.feedback).toEqual(
+      expect.objectContaining({
+        staffId: STAFF_ID,
+        staffName: 'สมใจ ใจดี',
+        reference: `ticket-${ticket.id}`,
+        sourceType: 'ticket_survey',
+      }),
+    );
+    expect(result.submitted).toBe(true);
+  });
+
+  it.each(['', 'deleted'])(
+    'rejects invalid token staff selection %p without consuming the vote',
+    async (staffId) => {
+      const ticketRepository = createTicketRepository();
+      const feedbackRepository = createFeedbackRepository();
+      const service = new SatisfactionService(
+        feedbackRepository as never,
+        ticketRepository as never,
+        createMessageRepository() as never,
+        createLoginRepository() as never,
+      );
+      const ticket = await ticketRepository.save({
+        satisfactionToken: 'retry-vote-token',
+      });
+
+      await expect(
+        service.submitVoteByToken('retry-vote-token', { rating: 5, staffId }),
+      ).rejects.toThrow(/เจ้าหน้าที่/);
+      expect(await feedbackRepository.find()).toEqual([]);
+      const unchangedTicket = await ticketRepository.findOneBy({ id: ticket.id });
+      expect(unchangedTicket?.satisfactionSubmittedAt).toBeNull();
+
+      await expect(
+        service.submitVoteByToken('retry-vote-token', {
+          rating: 5,
+          staffId: STAFF_ID,
+        }),
+      ).resolves.toEqual(expect.objectContaining({ submitted: true }));
+    },
+  );
 });

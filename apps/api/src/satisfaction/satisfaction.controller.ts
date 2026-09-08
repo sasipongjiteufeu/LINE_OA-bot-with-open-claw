@@ -11,6 +11,11 @@ import type {
 export class SatisfactionController {
   constructor(private readonly satisfactionService: SatisfactionService) {}
 
+  @Get('staff')
+  getStaff() {
+    return this.satisfactionService.getStaff();
+  }
+
   @Post('report')
   getReport(@Body() body: SatisfactionReportFilterInput = {}) {
     return this.satisfactionService.getReport(body);

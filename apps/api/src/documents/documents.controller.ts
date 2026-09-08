@@ -39,6 +39,11 @@ export class DocumentsController {
     return this.documentsService.createCategory(body);
   }
 
+  @Delete('categories/:id')
+  deleteCategory(@Param('id') id: string) {
+    return this.documentsService.deleteCategory(id);
+  }
+
   @Post()
   @UseInterceptors(
     FileInterceptor('file', {
